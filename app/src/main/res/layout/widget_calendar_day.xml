@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_day_cell"
+    android:layout_width="0dp"
+    android:layout_height="12dp"
+    android:layout_weight="1">
+
+    <TextView
+        android:id="@+id/widget_day"
+        android:layout_width="12dp"
+        android:layout_height="12dp"
+        android:layout_gravity="center"
+        android:background="@android:color/transparent"
+        android:gravity="center"
+        android:fontFamily="@font/google_sans"
+        android:includeFontPadding="false"
+        android:textColor="#B9B7C7"
+        android:textSize="9sp" />
+</FrameLayout>
