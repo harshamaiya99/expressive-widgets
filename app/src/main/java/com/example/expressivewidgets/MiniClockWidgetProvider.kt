@@ -13,12 +13,19 @@ import java.util.Date
 import java.util.Locale
 
 class MiniClockWidgetProvider : AppWidgetProvider() {
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        appWidgetIds.forEach { clearWidgetTheme(context, it) }
+    }
+
     override fun onUpdate(
         context: Context,
         manager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        appWidgetIds.forEach { updateWidget(context, manager, it) }
+        appWidgetIds.forEach {
+            applyPendingWidgetTheme(context, javaClass, it)
+            updateWidget(context, manager, it)
+        }
     }
 
     companion object {
@@ -27,6 +34,11 @@ class MiniClockWidgetProvider : AppWidgetProvider() {
             val use24Hour = context.getSharedPreferences("gallery_preferences", Context.MODE_PRIVATE)
                 .getBoolean("24_hour_time", DateFormat.is24HourFormat(context))
             val views = RemoteViews(context.packageName, R.layout.widget_mini_clock)
+            val colors = widgetColors(context, widgetId)
+            views.setInt(R.id.mini_clock_root, "setBackgroundResource", colors.backgroundDrawable)
+            views.setTextColor(R.id.mini_clock_time, colors.foreground)
+            views.setTextColor(R.id.mini_clock_am_pm, colors.accent)
+            views.setTextColor(R.id.mini_clock_date, colors.secondary)
             views.setCharSequence(
                 R.id.mini_clock_time,
                 "setFormat12Hour",

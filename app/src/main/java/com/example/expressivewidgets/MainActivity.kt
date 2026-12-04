@@ -1,7 +1,9 @@
 package com.example.expressivewidgets
 
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -10,6 +12,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -54,16 +59,16 @@ import java.util.Date
 import java.util.Locale
 
 private enum class Section(val title: String, val icon: Int) {
-    Clock("Clock", R.drawable.ic_clock), Settings("Settings", R.drawable.ic_settings)
+    Gallery("Gallery", R.drawable.ic_clock), Settings("Settings", R.drawable.ic_settings)
 }
 
-private enum class GalleryWidget(val title: String, val addLabel: Int) {
-    ClockCalendar("Clock & Calendar", R.string.add_clock_calendar_widget),
-    Calendar("Calendar", R.string.add_mini_calendar_widget),
-    Clock("Clock", R.string.add_mini_clock_widget),
-    AnalogClock("Analog Clock", R.string.add_analog_clock_widget),
-    EnglishClock("English Number Clock", R.string.add_analog_clock_english_widget),
-    RomanClock("Roman Numeral Clock", R.string.add_analog_clock_roman_widget)
+private enum class GalleryWidget(val title: String) {
+    ClockCalendar("Clock & Calendar"),
+    Calendar("Calendar"),
+    Clock("Clock"),
+    AnalogClock("Analog Clock"),
+    EnglishClock("English Number Clock"),
+    RomanClock("Roman Numeral Clock")
 }
 
 class MainActivity : ComponentActivity() {
@@ -80,23 +85,23 @@ class MainActivity : ComponentActivity() {
             ExpressiveWidgetsTheme(darkTheme = isDark, dynamicColor = dynamicColor) {
                 WidgetGalleryApp(
                     previewAlarmTime = previewAlarmTime,
-                    onAddWidget = {
-                        requestWidgetPin(ClockCalendarWidgetProvider::class.java)
+                    onAddWidget = { darkTheme ->
+                        requestWidgetPin(ClockCalendarWidgetProvider::class.java, darkTheme)
                     },
-                    onAddCalendarWidget = {
-                        requestWidgetPin(MiniCalendarWidgetProvider::class.java)
+                    onAddCalendarWidget = { darkTheme ->
+                        requestWidgetPin(MiniCalendarWidgetProvider::class.java, darkTheme)
                     },
-                    onAddClockWidget = {
-                        requestWidgetPin(MiniClockWidgetProvider::class.java)
+                    onAddClockWidget = { darkTheme ->
+                        requestWidgetPin(MiniClockWidgetProvider::class.java, darkTheme)
                     },
-                    onAddAnalogClockWidget = {
-                        requestWidgetPin(AnalogClockWidgetProvider::class.java)
+                    onAddAnalogClockWidget = { darkTheme ->
+                        requestWidgetPin(AnalogClockWidgetProvider::class.java, darkTheme)
                     },
-                    onAddEnglishAnalogClockWidget = {
-                        requestWidgetPin(EnglishAnalogClockWidgetProvider::class.java)
+                    onAddEnglishAnalogClockWidget = { darkTheme ->
+                        requestWidgetPin(EnglishAnalogClockWidgetProvider::class.java, darkTheme)
                     },
-                    onAddRomanAnalogClockWidget = {
-                        requestWidgetPin(RomanAnalogClockWidgetProvider::class.java)
+                    onAddRomanAnalogClockWidget = { darkTheme ->
+                        requestWidgetPin(RomanAnalogClockWidgetProvider::class.java, darkTheme)
                     },
                     isDark = isDark,
                     onDarkChange = {
@@ -156,10 +161,26 @@ class MainActivity : ComponentActivity() {
         previewAlarmTime = ClockCalendarWidgetProvider.nextAlarmTime(this, use24Hour)
     }
 
-    private fun requestWidgetPin(provider: Class<out android.appwidget.AppWidgetProvider>) {
+    private fun requestWidgetPin(
+        provider: Class<out android.appwidget.AppWidgetProvider>,
+        darkTheme: Boolean
+    ) {
         val manager = AppWidgetManager.getInstance(this)
         if (manager.isRequestPinAppWidgetSupported) {
-            manager.requestPinAppWidget(ComponentName(this, provider), null, null)
+            savePendingWidgetTheme(this, provider, darkTheme)
+            val callbackIntent = Intent(this, WidgetAddedActivity::class.java)
+            val callback = PendingIntent.getActivity(
+                this,
+                System.currentTimeMillis().toInt(),
+                callbackIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val requested = manager.requestPinAppWidget(
+                ComponentName(this, provider),
+                null,
+                callback
+            )
+            if (!requested) clearPendingWidgetTheme(this, provider)
         } else {
             android.widget.Toast.makeText(
                 this,
@@ -173,12 +194,12 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun WidgetGalleryApp(
     previewAlarmTime: String?,
-    onAddWidget: () -> Unit,
-    onAddCalendarWidget: () -> Unit,
-    onAddClockWidget: () -> Unit,
-    onAddAnalogClockWidget: () -> Unit,
-    onAddEnglishAnalogClockWidget: () -> Unit,
-    onAddRomanAnalogClockWidget: () -> Unit,
+    onAddWidget: (Boolean) -> Unit,
+    onAddCalendarWidget: (Boolean) -> Unit,
+    onAddClockWidget: (Boolean) -> Unit,
+    onAddAnalogClockWidget: (Boolean) -> Unit,
+    onAddEnglishAnalogClockWidget: (Boolean) -> Unit,
+    onAddRomanAnalogClockWidget: (Boolean) -> Unit,
     isDark: Boolean,
     onDarkChange: (Boolean) -> Unit,
     dynamicColor: Boolean,
@@ -186,7 +207,7 @@ private fun WidgetGalleryApp(
     use24Hour: Boolean,
     onTimeFormatChange: (Boolean) -> Unit
 ) {
-    var section by remember { mutableStateOf(Section.Clock) }
+    var section by remember { mutableStateOf(Section.Gallery) }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
@@ -209,9 +230,10 @@ private fun WidgetGalleryApp(
         }
     ) { padding ->
         when (section) {
-            Section.Clock -> ClockScreen(
+            Section.Gallery -> GalleryScreen(
                 use24Hour = use24Hour,
                 alarmTime = previewAlarmTime,
+                isDark = isDark,
                 onAddWidget = onAddWidget,
                 onAddCalendarWidget = onAddCalendarWidget,
                 onAddClockWidget = onAddClockWidget,
@@ -234,28 +256,29 @@ private fun WidgetGalleryApp(
 }
 
 @Composable
-private fun ClockScreen(
+private fun GalleryScreen(
     use24Hour: Boolean,
     alarmTime: String?,
-    onAddWidget: () -> Unit,
-    onAddCalendarWidget: () -> Unit,
-    onAddClockWidget: () -> Unit,
-    onAddAnalogClockWidget: () -> Unit,
-    onAddEnglishAnalogClockWidget: () -> Unit,
-    onAddRomanAnalogClockWidget: () -> Unit,
+    isDark: Boolean,
+    onAddWidget: (Boolean) -> Unit,
+    onAddCalendarWidget: (Boolean) -> Unit,
+    onAddClockWidget: (Boolean) -> Unit,
+    onAddAnalogClockWidget: (Boolean) -> Unit,
+    onAddEnglishAnalogClockWidget: (Boolean) -> Unit,
+    onAddRomanAnalogClockWidget: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var selectedWidget by remember { mutableStateOf<GalleryWidget?>(null) }
     BackHandler(enabled = selectedWidget != null) { selectedWidget = null }
 
-    val addSelectedWidget: (GalleryWidget) -> Unit = { widget ->
+    val addSelectedWidget: (GalleryWidget, Boolean) -> Unit = { widget, darkTheme ->
         when (widget) {
-            GalleryWidget.ClockCalendar -> onAddWidget()
-            GalleryWidget.Calendar -> onAddCalendarWidget()
-            GalleryWidget.Clock -> onAddClockWidget()
-            GalleryWidget.AnalogClock -> onAddAnalogClockWidget()
-            GalleryWidget.EnglishClock -> onAddEnglishAnalogClockWidget()
-            GalleryWidget.RomanClock -> onAddRomanAnalogClockWidget()
+            GalleryWidget.ClockCalendar -> onAddWidget(darkTheme)
+            GalleryWidget.Calendar -> onAddCalendarWidget(darkTheme)
+            GalleryWidget.Clock -> onAddClockWidget(darkTheme)
+            GalleryWidget.AnalogClock -> onAddAnalogClockWidget(darkTheme)
+            GalleryWidget.EnglishClock -> onAddEnglishAnalogClockWidget(darkTheme)
+            GalleryWidget.RomanClock -> onAddRomanAnalogClockWidget(darkTheme)
         }
     }
 
@@ -264,17 +287,31 @@ private fun ClockScreen(
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
             modifier = modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             GalleryWidget.entries.forEach { widget ->
-                item {
+                item(
+                    span = {
+                        if (widget == GalleryWidget.ClockCalendar) {
+                            GridItemSpan(maxLineSpan)
+                        } else {
+                            GridItemSpan(1)
+                        }
+                    }
+                ) {
                     WidgetGalleryCard(
                         title = widget.title,
                         onClick = { selectedWidget = widget }
                     ) {
-                        WidgetPreview(widget, use24Hour, alarmTime, compact = true)
+                        WidgetPreview(
+                            widget,
+                            use24Hour,
+                            alarmTime,
+                            isDark,
+                            compact = true
+                        )
                     }
                 }
             }
@@ -284,8 +321,9 @@ private fun ClockScreen(
             widget = currentWidget,
             use24Hour = use24Hour,
             alarmTime = alarmTime,
+            isDark = isDark,
             onBack = { selectedWidget = null },
-            onAdd = { addSelectedWidget(currentWidget) },
+            onAdd = { darkTheme -> addSelectedWidget(currentWidget, darkTheme) },
             modifier = modifier
         )
     }
@@ -299,11 +337,11 @@ private fun WidgetGalleryCard(
 ) {
     Column(
         Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Box(
             Modifier.fillMaxWidth().height(40.dp),
@@ -316,12 +354,7 @@ private fun WidgetGalleryCard(
                 maxLines = 2
             )
         }
-        Box(
-            Modifier.fillMaxWidth().height(132.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            preview()
-        }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { preview() }
     }
 }
 
@@ -330,10 +363,12 @@ private fun WidgetDetailsScreen(
     widget: GalleryWidget,
     use24Hour: Boolean,
     alarmTime: String?,
+    isDark: Boolean,
     onBack: () -> Unit,
-    onAdd: () -> Unit,
+    onAdd: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var widgetDarkTheme by remember(widget) { mutableStateOf(isDark) }
     Column(
         modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
@@ -353,14 +388,32 @@ private fun WidgetDetailsScreen(
                 .padding(16.dp),
             contentAlignment = Alignment.Center
         ) {
-            WidgetPreview(widget, use24Hour, alarmTime, compact = false)
+            WidgetPreview(widget, use24Hour, alarmTime, widgetDarkTheme, compact = false)
         }
+        Text(
+            "Widget theme",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FilterChip(
+                selected = !widgetDarkTheme,
+                onClick = { widgetDarkTheme = false },
+                label = { Text("Light") }
+            )
+            FilterChip(
+                selected = widgetDarkTheme,
+                onClick = { widgetDarkTheme = true },
+                label = { Text("Dark") }
+            )
+        }
+        Spacer(Modifier.weight(1f))
         Button(
-            onClick = onAdd,
+            onClick = { onAdd(widgetDarkTheme) },
             modifier = Modifier.fillMaxWidth().height(56.dp),
             shape = RoundedCornerShape(28.dp)
         ) {
-            Text(stringResource(widget.addLabel))
+            Text(stringResource(R.string.add_widget))
         }
     }
 }
@@ -370,35 +423,41 @@ private fun WidgetPreview(
     widget: GalleryWidget,
     use24Hour: Boolean,
     alarmTime: String?,
+    isDark: Boolean,
     compact: Boolean
 ) {
     when (widget) {
         GalleryWidget.ClockCalendar -> ClockCalendarPreview(
             use24Hour = use24Hour,
             alarmTime = alarmTime,
+            isDark = isDark,
             modifier = Modifier.fillMaxWidth().aspectRatio(250f / 110f)
         )
         GalleryWidget.Calendar -> MiniCalendarPreview(
-            Modifier.size(if (compact) 132.dp else 220.dp)
+            Modifier.size(if (compact) 132.dp else 220.dp),
+            isDark
         )
-        GalleryWidget.Clock -> MiniClockPreview(use24Hour, compact)
+        GalleryWidget.Clock -> MiniClockPreview(use24Hour, compact, isDark)
         GalleryWidget.AnalogClock -> AnalogClockPreview(
             R.layout.widget_analog_clock,
-            if (compact) 132.dp else 220.dp
+            if (compact) 132.dp else 220.dp,
+            isDark
         )
         GalleryWidget.EnglishClock -> AnalogClockPreview(
             R.layout.widget_analog_clock_english,
-            if (compact) 132.dp else 220.dp
+            if (compact) 132.dp else 220.dp,
+            isDark
         )
         GalleryWidget.RomanClock -> AnalogClockPreview(
             R.layout.widget_analog_clock_roman,
-            if (compact) 132.dp else 220.dp
+            if (compact) 132.dp else 220.dp,
+            isDark
         )
     }
 }
 
 @Composable
-private fun MiniClockPreview(use24Hour: Boolean, compact: Boolean) {
+private fun MiniClockPreview(use24Hour: Boolean, compact: Boolean, isDark: Boolean) {
     AndroidView(
         modifier = Modifier.size(if (compact) 132.dp else 220.dp),
         factory = { context ->
@@ -407,19 +466,26 @@ private fun MiniClockPreview(use24Hour: Boolean, compact: Boolean) {
         },
         update = { root ->
             val now = Date()
+            val colors = widgetColorsForTheme(isDark)
+            root.setBackgroundResource(colors.backgroundDrawable)
             val clock = root.findViewById<android.widget.TextClock>(R.id.mini_clock_time)
+            clock.setTextColor(colors.foreground)
             clock.format12Hour = if (use24Hour) "HH:mm" else "h:mm"
             clock.format24Hour = if (use24Hour) "HH:mm" else "h:mm"
             if (compact) clock.textSize = 28f
             root.findViewById<android.widget.TextView>(R.id.mini_clock_am_pm).apply {
+                setTextColor(colors.accent)
                 text = SimpleDateFormat("a", Locale.getDefault()).format(now)
                 if (compact) textSize = 9f
                 visibility = if (use24Hour) android.view.View.GONE else android.view.View.VISIBLE
             }
-            root.findViewById<android.widget.TextView>(R.id.mini_clock_date).text =
+            root.findViewById<android.widget.TextView>(R.id.mini_clock_date).apply {
+                setTextColor(colors.secondary)
+                text =
                 SimpleDateFormat("EEEE  •  dd MMM", Locale.getDefault())
                     .format(now)
                     .uppercase(Locale.getDefault())
+            }
             if (compact) {
                 val padding = (8 * root.resources.displayMetrics.density).toInt()
                 root.setPadding(padding, padding, padding, padding)
@@ -429,12 +495,19 @@ private fun MiniClockPreview(use24Hour: Boolean, compact: Boolean) {
 }
 
 @Composable
-private fun AnalogClockPreview(layoutId: Int, size: androidx.compose.ui.unit.Dp = 180.dp) {
+private fun AnalogClockPreview(
+    layoutId: Int,
+    size: androidx.compose.ui.unit.Dp = 180.dp,
+    isDark: Boolean
+) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         AndroidView(
             modifier = Modifier.size(size),
             factory = { context ->
                 android.view.LayoutInflater.from(context).inflate(layoutId, null, false)
+            },
+            update = { root ->
+                root.setBackgroundResource(widgetColorsForTheme(isDark).backgroundDrawable)
             }
         )
     }
@@ -480,6 +553,7 @@ private fun SettingToggle(title: String, checked: Boolean, onCheckedChange: (Boo
 private fun ClockCalendarPreview(
     use24Hour: Boolean = false,
     alarmTime: String?,
+    isDark: Boolean,
     modifier: Modifier = Modifier
 ) {
     AndroidView(
@@ -493,7 +567,14 @@ private fun ClockCalendarPreview(
                 fun dp(value: Float) = (value * context.resources.displayMetrics.density + 0.5f).toInt()
                 val now = Date()
                 val calendar = Calendar.getInstance().apply { time = now }
-                val accent = android.graphics.Color.rgb(184, 167, 255)
+                val colors = widgetColorsForTheme(isDark)
+                root.setBackgroundResource(colors.backgroundDrawable)
+                root.findViewById<android.widget.LinearLayout>(R.id.widget_alarm_group)
+                    .setBackgroundResource(colors.pillDrawable)
+                root.findViewById<android.widget.TextView>(R.id.widget_divider)
+                    .setBackgroundColor(colors.divider)
+                root.findViewById<android.widget.LinearLayout>(R.id.widget_date_divider)
+                    .setBackgroundColor(colors.divider)
                 root.setPadding(
                     dp(12f),
                     dp(4f),
@@ -505,25 +586,28 @@ private fun ClockCalendarPreview(
                 clock.format12Hour = if (use24Hour) "HH:mm" else "h:mm"
                 clock.format24Hour = if (use24Hour) "HH:mm" else "h:mm"
                 clock.textSize = 40f
+                clock.setTextColor(colors.foreground)
                 root.findViewById<android.widget.TextView>(R.id.widget_am_pm).apply {
                     text = SimpleDateFormat("a", Locale.getDefault()).format(now)
-                    setTextColor(accent)
+                    setTextColor(colors.accent)
                     textSize = 13f
                     visibility = if (use24Hour) android.view.View.GONE else android.view.View.VISIBLE
                 }
 
                 root.findViewById<android.widget.TextView>(R.id.widget_date).apply {
                     text = SimpleDateFormat("dd-MM-yyyy", Locale.getDefault()).format(now)
+                    setTextColor(colors.foreground)
                     textSize = 13f
                 }
                 root.findViewById<android.widget.TextView>(R.id.widget_weekday).apply {
                     text = SimpleDateFormat("EEE", Locale.getDefault())
                         .format(now).uppercase(Locale.getDefault())
-                    setTextColor(accent)
+                    setTextColor(colors.accent)
                     textSize = 13f
                 }
                 root.findViewById<android.widget.TextView>(R.id.widget_alarm).apply {
                     if (alarmTime != null) text = alarmTime
+                    setTextColor(colors.foreground)
                     textSize = 10f
                 }
                 root.findViewById<android.widget.LinearLayout>(R.id.widget_alarm_group).apply {
@@ -537,7 +621,10 @@ private fun ClockCalendarPreview(
                     R.id.widget_header_wed, R.id.widget_header_thu, R.id.widget_header_fri,
                     R.id.widget_header_sat
                 ).forEach { headerId ->
-                    root.findViewById<android.widget.TextView>(headerId).textSize = 9f
+                    root.findViewById<android.widget.TextView>(headerId).apply {
+                        textSize = 9f
+                        setTextColor(colors.secondary)
+                    }
                 }
 
                 val firstDay = calendar.clone() as Calendar
@@ -562,8 +649,10 @@ private fun ClockCalendarPreview(
                         if (day in 1..monthLength) {
                             dayText.text = day.toString()
                             if (day == today) {
-                                dayText.setTextColor(android.graphics.Color.rgb(35, 33, 45))
-                                dayText.setBackgroundResource(R.drawable.widget_today)
+                                dayText.setTextColor(colors.todayForeground)
+                                dayText.setBackgroundResource(colors.todayDrawable)
+                            } else {
+                                dayText.setTextColor(colors.secondary)
                             }
                         }
                         row.addView(cell)
@@ -575,7 +664,7 @@ private fun ClockCalendarPreview(
 }
 
 @Composable
-private fun MiniCalendarPreview(modifier: Modifier = Modifier) {
+private fun MiniCalendarPreview(modifier: Modifier = Modifier, isDark: Boolean) {
     AndroidView(
         modifier = modifier,
         factory = { context ->
@@ -584,12 +673,23 @@ private fun MiniCalendarPreview(modifier: Modifier = Modifier) {
         },
         update = { root ->
             val context = root.context
+            val colors = widgetColorsForTheme(isDark)
+            root.setBackgroundResource(colors.backgroundDrawable)
             val now = Date()
             val calendar = Calendar.getInstance().apply { time = now }
-            root.findViewById<android.widget.TextView>(R.id.mini_calendar_month).text =
+            root.findViewById<android.widget.TextView>(R.id.mini_calendar_month).apply {
+                setTextColor(colors.foreground)
+                text =
                 SimpleDateFormat("dd-MM-yyyy EEE", Locale.getDefault())
                     .format(now)
                     .uppercase(Locale.getDefault())
+            }
+            listOf(
+                R.id.mini_calendar_header_sun, R.id.mini_calendar_header_mon,
+                R.id.mini_calendar_header_tue, R.id.mini_calendar_header_wed,
+                R.id.mini_calendar_header_thu, R.id.mini_calendar_header_fri,
+                R.id.mini_calendar_header_sat
+            ).forEach { root.findViewById<android.widget.TextView>(it).setTextColor(colors.secondary) }
 
             val firstDay = calendar.clone() as Calendar
             firstDay.set(Calendar.DAY_OF_MONTH, 1)
@@ -617,8 +717,10 @@ private fun MiniCalendarPreview(modifier: Modifier = Modifier) {
                     if (day in 1..monthLength) {
                         dayText.text = day.toString()
                         if (day == today) {
-                            dayText.setTextColor(android.graphics.Color.rgb(35, 33, 45))
-                            dayText.setBackgroundResource(R.drawable.widget_today)
+                            dayText.setTextColor(colors.todayForeground)
+                            dayText.setBackgroundResource(colors.todayDrawable)
+                        } else {
+                            dayText.setTextColor(colors.secondary)
                         }
                     }
                     row.addView(cell)

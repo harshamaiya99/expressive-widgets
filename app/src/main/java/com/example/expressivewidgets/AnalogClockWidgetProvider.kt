@@ -11,12 +11,19 @@ import android.widget.RemoteViews
 abstract class BaseAnalogClockWidgetProvider : AppWidgetProvider() {
     protected abstract val layoutId: Int
 
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        appWidgetIds.forEach { clearWidgetTheme(context, it) }
+    }
+
     override fun onUpdate(
         context: Context,
         manager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        appWidgetIds.forEach { updateAnalogClockWidget(context, manager, it, layoutId) }
+        appWidgetIds.forEach {
+            applyPendingWidgetTheme(context, javaClass, it)
+            updateAnalogClockWidget(context, manager, it, layoutId)
+        }
     }
 }
 
@@ -39,6 +46,11 @@ internal fun updateAnalogClockWidget(
     layoutId: Int
 ) {
     val views = RemoteViews(context.packageName, layoutId)
+    views.setInt(
+        R.id.analog_clock_root,
+        "setBackgroundResource",
+        widgetColors(context, widgetId).backgroundDrawable
+    )
     createClockPendingIntent(context, widgetId)?.let {
         views.setOnClickPendingIntent(R.id.analog_clock_root, it)
     }

@@ -5,7 +5,6 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.provider.CalendarContract
 import android.widget.RemoteViews
 import java.text.SimpleDateFormat
@@ -14,22 +13,35 @@ import java.util.Date
 import java.util.Locale
 
 class MiniCalendarWidgetProvider : AppWidgetProvider() {
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        appWidgetIds.forEach { clearWidgetTheme(context, it) }
+    }
+
     override fun onUpdate(
         context: Context,
         manager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        appWidgetIds.forEach { updateWidget(context, manager, it) }
+        appWidgetIds.forEach {
+            applyPendingWidgetTheme(context, javaClass, it)
+            updateWidget(context, manager, it)
+        }
     }
 
     companion object {
-        private val accent = Color.rgb(184, 167, 255)
-        private val todayBackground = R.drawable.widget_today
-
-        private fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
+        fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
             val now = Date()
             val calendar = Calendar.getInstance().apply { time = now }
             val views = RemoteViews(context.packageName, R.layout.widget_mini_calendar)
+            val colors = widgetColors(context, widgetId)
+            views.setInt(R.id.mini_calendar_root, "setBackgroundResource", colors.backgroundDrawable)
+            views.setTextColor(R.id.mini_calendar_month, colors.foreground)
+            listOf(
+                R.id.mini_calendar_header_sun, R.id.mini_calendar_header_mon,
+                R.id.mini_calendar_header_tue, R.id.mini_calendar_header_wed,
+                R.id.mini_calendar_header_thu, R.id.mini_calendar_header_fri,
+                R.id.mini_calendar_header_sat
+            ).forEach { views.setTextColor(it, colors.secondary) }
             views.setTextViewText(
                 R.id.mini_calendar_month,
                 SimpleDateFormat("dd-MM-yyyy EEE", Locale.getDefault())
@@ -53,12 +65,14 @@ class MiniCalendarWidgetProvider : AppWidgetProvider() {
                     if (day in 1..monthLength) {
                         cell.setTextViewText(R.id.mini_calendar_day, day.toString())
                         if (day == today) {
-                            cell.setTextColor(R.id.mini_calendar_day, Color.rgb(35, 33, 45))
+                            cell.setTextColor(R.id.mini_calendar_day, colors.todayForeground)
                             cell.setInt(
                                 R.id.mini_calendar_day,
                                 "setBackgroundResource",
-                                todayBackground
+                                colors.todayDrawable
                             )
+                        } else {
+                            cell.setTextColor(R.id.mini_calendar_day, colors.secondary)
                         }
                     } else {
                         cell.setTextViewText(R.id.mini_calendar_day, "")

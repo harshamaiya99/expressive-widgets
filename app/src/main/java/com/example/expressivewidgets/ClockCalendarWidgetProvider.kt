@@ -6,7 +6,6 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.view.View
@@ -19,7 +18,10 @@ import java.util.Locale
 
 class ClockCalendarWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
-        appWidgetIds.forEach { id -> updateWidget(context, manager, id) }
+        appWidgetIds.forEach { id ->
+            applyPendingWidgetTheme(context, javaClass, id)
+            updateWidget(context, manager, id)
+        }
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -29,6 +31,10 @@ class ClockCalendarWidgetProvider : AppWidgetProvider() {
         newOptions: android.os.Bundle
     ) {
         updateWidget(context, manager, appWidgetId)
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        appWidgetIds.forEach { clearWidgetTheme(context, it) }
     }
 
     companion object {
@@ -48,12 +54,20 @@ class ClockCalendarWidgetProvider : AppWidgetProvider() {
                 else -> WidgetSizeMode.FOUR_BY_TWO
             }
             val tallLayout = sizeMode == WidgetSizeMode.FIVE_BY_FOUR
-            val accent = Color.rgb(184, 167, 255)
+            val colors = widgetColors(context, widgetId)
             val use24Hour = context.getSharedPreferences("gallery_preferences", Context.MODE_PRIVATE)
                 .getBoolean("24_hour_time", DateFormat.is24HourFormat(context))
             val now = Date()
             val calendar = Calendar.getInstance().apply { time = now }
             val views = RemoteViews(context.packageName, R.layout.widget_clock_calendar)
+            views.setInt(R.id.widget_root, "setBackgroundResource", colors.backgroundDrawable)
+            views.setInt(R.id.widget_alarm_group, "setBackgroundResource", colors.pillDrawable)
+            views.setInt(R.id.widget_divider, "setBackgroundColor", colors.divider)
+            views.setInt(R.id.widget_date_divider, "setBackgroundColor", colors.divider)
+            views.setTextColor(R.id.widget_clock, colors.foreground)
+            views.setTextColor(R.id.widget_date, colors.foreground)
+            views.setTextColor(R.id.widget_alarm, colors.foreground)
+            views.setTextColor(R.id.widget_weekday, colors.accent)
             val horizontalPadding = dpToPx(context, 12f)
             val verticalPadding = dpToPx(context, if (tallLayout) 14f else 4f)
             views.setViewPadding(R.id.widget_root, horizontalPadding, verticalPadding, horizontalPadding, verticalPadding)
@@ -65,7 +79,6 @@ class ClockCalendarWidgetProvider : AppWidgetProvider() {
                     .format(now)
                     .uppercase(Locale.getDefault())
             )
-            views.setTextColor(R.id.widget_weekday, accent)
             views.setImageViewResource(R.id.widget_alarm_icon, R.drawable.ic_alarm)
             val alarmTime = nextAlarmTime(context, use24Hour)
             views.setViewVisibility(
@@ -77,7 +90,7 @@ class ClockCalendarWidgetProvider : AppWidgetProvider() {
             views.setCharSequence(R.id.widget_clock, "setFormat12Hour", if (use24Hour) "HH:mm" else "h:mm")
             views.setCharSequence(R.id.widget_clock, "setFormat24Hour", if (use24Hour) "HH:mm" else "h:mm")
             views.setViewVisibility(R.id.widget_am_pm, if (use24Hour) View.GONE else View.VISIBLE)
-            views.setTextColor(R.id.widget_am_pm, accent)
+            views.setTextColor(R.id.widget_am_pm, colors.accent)
             val clockSize = if (tallLayout) 58f else 40f
             views.setTextViewTextSize(R.id.widget_clock, android.util.TypedValue.COMPLEX_UNIT_SP, clockSize)
             views.setTextViewTextSize(R.id.widget_date, android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
@@ -96,6 +109,7 @@ class ClockCalendarWidgetProvider : AppWidgetProvider() {
                 R.id.widget_header_sat
             ).forEach { headerId ->
                 views.setTextViewTextSize(headerId, android.util.TypedValue.COMPLEX_UNIT_SP, if (tallLayout) 13f else 9f)
+                views.setTextColor(headerId, colors.secondary)
             }
 
             val firstDay = calendar.clone() as Calendar
@@ -139,8 +153,10 @@ class ClockCalendarWidgetProvider : AppWidgetProvider() {
                     if (day in 1..monthLength) {
                         cell.setTextViewText(R.id.widget_day, day.toString())
                         if (day == today) {
-                            cell.setTextColor(R.id.widget_day, Color.rgb(35, 33, 45))
-                            cell.setInt(R.id.widget_day, "setBackgroundResource", R.drawable.widget_today)
+                            cell.setTextColor(R.id.widget_day, colors.todayForeground)
+                            cell.setInt(R.id.widget_day, "setBackgroundResource", colors.todayDrawable)
+                        } else {
+                            cell.setTextColor(R.id.widget_day, colors.secondary)
                         }
                     } else {
                         cell.setTextViewText(R.id.widget_day, "")
