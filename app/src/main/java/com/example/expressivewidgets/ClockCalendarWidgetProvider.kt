@@ -59,7 +59,12 @@ class ClockCalendarWidgetProvider : AppWidgetProvider() {
             views.setViewPadding(R.id.widget_root, horizontalPadding, verticalPadding, horizontalPadding, verticalPadding)
 
             views.setTextViewText(R.id.widget_date, SimpleDateFormat("dd-MM-yyyy", Locale.getDefault()).format(now))
-            views.setTextViewText(R.id.widget_weekday, SimpleDateFormat("EEEE", Locale.getDefault()).format(now).uppercase(Locale.getDefault()))
+            views.setTextViewText(
+                R.id.widget_weekday,
+                SimpleDateFormat(if (tallLayout) "EEEE" else "EEE", Locale.getDefault())
+                    .format(now)
+                    .uppercase(Locale.getDefault())
+            )
             views.setTextColor(R.id.widget_weekday, accent)
             views.setImageViewResource(R.id.widget_alarm_icon, R.drawable.ic_alarm)
             val alarmTime = nextAlarmTime(context, use24Hour)
@@ -75,7 +80,7 @@ class ClockCalendarWidgetProvider : AppWidgetProvider() {
             views.setTextColor(R.id.widget_am_pm, accent)
             val clockSize = if (tallLayout) 58f else 40f
             views.setTextViewTextSize(R.id.widget_clock, android.util.TypedValue.COMPLEX_UNIT_SP, clockSize)
-            views.setTextViewTextSize(R.id.widget_date, android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
+            views.setTextViewTextSize(R.id.widget_date, android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
             views.setTextViewTextSize(R.id.widget_weekday, android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
             views.setTextViewTextSize(R.id.widget_am_pm, android.util.TypedValue.COMPLEX_UNIT_SP, if (tallLayout) 17f else 13f)
             views.setTextViewTextSize(R.id.widget_alarm, android.util.TypedValue.COMPLEX_UNIT_SP, 10f)

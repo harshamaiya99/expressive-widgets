@@ -4,13 +4,18 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,10 +29,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,14 +41,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import com.example.expressivewidgets.ui.theme.ExpressiveWidgetsTheme
 import java.util.Calendar
 import java.text.SimpleDateFormat
@@ -52,6 +55,15 @@ import java.util.Locale
 
 private enum class Section(val title: String, val icon: Int) {
     Clock("Clock", R.drawable.ic_clock), Settings("Settings", R.drawable.ic_settings)
+}
+
+private enum class GalleryWidget(val title: String, val addLabel: Int) {
+    ClockCalendar("Clock & Calendar", R.string.add_clock_calendar_widget),
+    Calendar("Calendar", R.string.add_mini_calendar_widget),
+    Clock("Clock", R.string.add_mini_clock_widget),
+    AnalogClock("Analog Clock", R.string.add_analog_clock_widget),
+    EnglishClock("English Number Clock", R.string.add_analog_clock_english_widget),
+    RomanClock("Roman Numeral Clock", R.string.add_analog_clock_roman_widget)
 }
 
 class MainActivity : ComponentActivity() {
@@ -233,111 +245,194 @@ private fun ClockScreen(
     onAddRomanAnalogClockWidget: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(
-        modifier = modifier.fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Text("Clock & Calendar", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-        ClockCalendarPreview(
-            use24Hour = use24Hour,
-            alarmTime = alarmTime,
-            modifier = Modifier.fillMaxWidth().aspectRatio(250f / 110f)
-        )
-        Button(
-            onClick = onAddWidget,
-            modifier = Modifier.fillMaxWidth().height(56.dp),
-            shape = RoundedCornerShape(28.dp)
-        ) {
-            Text("Add Clock & Calendar")
+    var selectedWidget by remember { mutableStateOf<GalleryWidget?>(null) }
+    BackHandler(enabled = selectedWidget != null) { selectedWidget = null }
+
+    val addSelectedWidget: (GalleryWidget) -> Unit = { widget ->
+        when (widget) {
+            GalleryWidget.ClockCalendar -> onAddWidget()
+            GalleryWidget.Calendar -> onAddCalendarWidget()
+            GalleryWidget.Clock -> onAddClockWidget()
+            GalleryWidget.AnalogClock -> onAddAnalogClockWidget()
+            GalleryWidget.EnglishClock -> onAddEnglishAnalogClockWidget()
+            GalleryWidget.RomanClock -> onAddRomanAnalogClockWidget()
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-        Text("Calendar", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-        MiniCalendarPreview(
-            modifier = Modifier
-                .size(180.dp)
-                .align(Alignment.CenterHorizontally)
-        )
-        OutlinedButton(
-            onClick = onAddCalendarWidget,
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-            shape = RoundedCornerShape(26.dp)
+    }
+
+    val currentWidget = selectedWidget
+    if (currentWidget == null) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            modifier = modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(stringResource(R.string.add_mini_calendar_widget))
-        }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-        Text("Clock", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-        AndroidView(
-            modifier = Modifier.size(180.dp).align(Alignment.CenterHorizontally),
-            factory = { context ->
-                android.view.LayoutInflater.from(context)
-                    .inflate(R.layout.widget_mini_clock, null, false)
-            },
-            update = { root ->
-                val now = Date()
-                val clock = root.findViewById<android.widget.TextClock>(R.id.mini_clock_time)
-                clock.format12Hour = if (use24Hour) "HH:mm" else "h:mm"
-                clock.format24Hour = if (use24Hour) "HH:mm" else "h:mm"
-                root.findViewById<android.widget.TextView>(R.id.mini_clock_am_pm).apply {
-                    text = SimpleDateFormat("a", Locale.getDefault()).format(now)
-                    visibility = if (use24Hour) {
-                        android.view.View.GONE
-                    } else {
-                        android.view.View.VISIBLE
+            GalleryWidget.entries.forEach { widget ->
+                item {
+                    WidgetGalleryCard(
+                        title = widget.title,
+                        onClick = { selectedWidget = widget }
+                    ) {
+                        WidgetPreview(widget, use24Hour, alarmTime, compact = true)
                     }
                 }
-                root.findViewById<android.widget.TextView>(R.id.mini_clock_date).text =
-                    SimpleDateFormat("EEEE  •  dd MMM", Locale.getDefault())
-                        .format(now)
-                        .uppercase(Locale.getDefault())
             }
+        }
+    } else {
+        WidgetDetailsScreen(
+            widget = currentWidget,
+            use24Hour = use24Hour,
+            alarmTime = alarmTime,
+            onBack = { selectedWidget = null },
+            onAdd = { addSelectedWidget(currentWidget) },
+            modifier = modifier
         )
-        OutlinedButton(
-            onClick = onAddClockWidget,
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-            shape = RoundedCornerShape(26.dp)
+    }
+}
+
+@Composable
+private fun WidgetGalleryCard(
+    title: String,
+    onClick: () -> Unit,
+    preview: @Composable () -> Unit
+) {
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            Modifier.fillMaxWidth().height(40.dp),
+            contentAlignment = Alignment.CenterStart
         ) {
-            Text(stringResource(R.string.add_mini_clock_widget))
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2
+            )
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-        Text("Analog Clock", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-        AnalogClockPreview(R.layout.widget_analog_clock)
-        OutlinedButton(
-            onClick = onAddAnalogClockWidget,
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-            shape = RoundedCornerShape(26.dp)
+        Box(
+            Modifier.fillMaxWidth().height(132.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Text(stringResource(R.string.add_analog_clock_widget))
-        }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-        Text("English Number Clock", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-        AnalogClockPreview(R.layout.widget_analog_clock_english)
-        OutlinedButton(
-            onClick = onAddEnglishAnalogClockWidget,
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-            shape = RoundedCornerShape(26.dp)
-        ) {
-            Text(stringResource(R.string.add_analog_clock_english_widget))
-        }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-        Text("Roman Numeral Clock", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-        AnalogClockPreview(R.layout.widget_analog_clock_roman)
-        OutlinedButton(
-            onClick = onAddRomanAnalogClockWidget,
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-            shape = RoundedCornerShape(26.dp)
-        ) {
-            Text(stringResource(R.string.add_analog_clock_roman_widget))
+            preview()
         }
     }
 }
 
 @Composable
-private fun AnalogClockPreview(layoutId: Int) {
+private fun WidgetDetailsScreen(
+    widget: GalleryWidget,
+    use24Hour: Boolean,
+    alarmTime: String?,
+    onBack: () -> Unit,
+    onAdd: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) {
+            Text("‹  Gallery")
+        }
+        Text(
+            widget.title,
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+        Box(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .padding(16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            WidgetPreview(widget, use24Hour, alarmTime, compact = false)
+        }
+        Button(
+            onClick = onAdd,
+            modifier = Modifier.fillMaxWidth().height(56.dp),
+            shape = RoundedCornerShape(28.dp)
+        ) {
+            Text(stringResource(widget.addLabel))
+        }
+    }
+}
+
+@Composable
+private fun WidgetPreview(
+    widget: GalleryWidget,
+    use24Hour: Boolean,
+    alarmTime: String?,
+    compact: Boolean
+) {
+    when (widget) {
+        GalleryWidget.ClockCalendar -> ClockCalendarPreview(
+            use24Hour = use24Hour,
+            alarmTime = alarmTime,
+            modifier = Modifier.fillMaxWidth().aspectRatio(250f / 110f)
+        )
+        GalleryWidget.Calendar -> MiniCalendarPreview(
+            Modifier.size(if (compact) 132.dp else 220.dp)
+        )
+        GalleryWidget.Clock -> MiniClockPreview(use24Hour, compact)
+        GalleryWidget.AnalogClock -> AnalogClockPreview(
+            R.layout.widget_analog_clock,
+            if (compact) 132.dp else 220.dp
+        )
+        GalleryWidget.EnglishClock -> AnalogClockPreview(
+            R.layout.widget_analog_clock_english,
+            if (compact) 132.dp else 220.dp
+        )
+        GalleryWidget.RomanClock -> AnalogClockPreview(
+            R.layout.widget_analog_clock_roman,
+            if (compact) 132.dp else 220.dp
+        )
+    }
+}
+
+@Composable
+private fun MiniClockPreview(use24Hour: Boolean, compact: Boolean) {
+    AndroidView(
+        modifier = Modifier.size(if (compact) 132.dp else 220.dp),
+        factory = { context ->
+            android.view.LayoutInflater.from(context)
+                .inflate(R.layout.widget_mini_clock, null, false)
+        },
+        update = { root ->
+            val now = Date()
+            val clock = root.findViewById<android.widget.TextClock>(R.id.mini_clock_time)
+            clock.format12Hour = if (use24Hour) "HH:mm" else "h:mm"
+            clock.format24Hour = if (use24Hour) "HH:mm" else "h:mm"
+            if (compact) clock.textSize = 28f
+            root.findViewById<android.widget.TextView>(R.id.mini_clock_am_pm).apply {
+                text = SimpleDateFormat("a", Locale.getDefault()).format(now)
+                if (compact) textSize = 9f
+                visibility = if (use24Hour) android.view.View.GONE else android.view.View.VISIBLE
+            }
+            root.findViewById<android.widget.TextView>(R.id.mini_clock_date).text =
+                SimpleDateFormat("EEEE  •  dd MMM", Locale.getDefault())
+                    .format(now)
+                    .uppercase(Locale.getDefault())
+            if (compact) {
+                val padding = (8 * root.resources.displayMetrics.density).toInt()
+                root.setPadding(padding, padding, padding, padding)
+            }
+        }
+    )
+}
+
+@Composable
+private fun AnalogClockPreview(layoutId: Int, size: androidx.compose.ui.unit.Dp = 180.dp) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         AndroidView(
-            modifier = Modifier.size(180.dp),
+            modifier = Modifier.size(size),
             factory = { context ->
                 android.view.LayoutInflater.from(context).inflate(layoutId, null, false)
             }
@@ -419,10 +514,10 @@ private fun ClockCalendarPreview(
 
                 root.findViewById<android.widget.TextView>(R.id.widget_date).apply {
                     text = SimpleDateFormat("dd-MM-yyyy", Locale.getDefault()).format(now)
-                    textSize = 14f
+                    textSize = 13f
                 }
                 root.findViewById<android.widget.TextView>(R.id.widget_weekday).apply {
-                    text = SimpleDateFormat("EEEE", Locale.getDefault())
+                    text = SimpleDateFormat("EEE", Locale.getDefault())
                         .format(now).uppercase(Locale.getDefault())
                     setTextColor(accent)
                     textSize = 13f
