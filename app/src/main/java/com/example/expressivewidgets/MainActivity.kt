@@ -73,6 +73,9 @@ class MainActivity : ComponentActivity() {
                     onAddCalendarWidget = {
                         requestWidgetPin(MiniCalendarWidgetProvider::class.java)
                     },
+                    onAddClockWidget = {
+                        requestWidgetPin(MiniClockWidgetProvider::class.java)
+                    },
                     isDark = isDark,
                     onDarkChange = {
                         isDark = it
@@ -91,6 +94,8 @@ class MainActivity : ComponentActivity() {
                         val manager = AppWidgetManager.getInstance(this)
                         manager.getAppWidgetIds(ComponentName(this, ClockCalendarWidgetProvider::class.java))
                             .forEach { id -> ClockCalendarWidgetProvider.updateWidget(this, manager, id) }
+                        manager.getAppWidgetIds(ComponentName(this, MiniClockWidgetProvider::class.java))
+                            .forEach { id -> MiniClockWidgetProvider.updateWidget(this, manager, id) }
                     }
                 )
             }
@@ -106,6 +111,10 @@ class MainActivity : ComponentActivity() {
         val provider = ComponentName(this, ClockCalendarWidgetProvider::class.java)
         manager.getAppWidgetIds(provider).forEach { widgetId ->
             ClockCalendarWidgetProvider.updateWidget(this, manager, widgetId)
+        }
+        val miniClockProvider = ComponentName(this, MiniClockWidgetProvider::class.java)
+        manager.getAppWidgetIds(miniClockProvider).forEach { widgetId ->
+            MiniClockWidgetProvider.updateWidget(this, manager, widgetId)
         }
     }
 
@@ -132,6 +141,7 @@ private fun WidgetGalleryApp(
     previewAlarmTime: String?,
     onAddWidget: () -> Unit,
     onAddCalendarWidget: () -> Unit,
+    onAddClockWidget: () -> Unit,
     isDark: Boolean,
     onDarkChange: (Boolean) -> Unit,
     dynamicColor: Boolean,
@@ -167,6 +177,7 @@ private fun WidgetGalleryApp(
                 alarmTime = previewAlarmTime,
                 onAddWidget = onAddWidget,
                 onAddCalendarWidget = onAddCalendarWidget,
+                onAddClockWidget = onAddClockWidget,
                 modifier = Modifier.padding(padding)
             )
             Section.Settings -> SettingsScreen(
@@ -188,6 +199,7 @@ private fun ClockScreen(
     alarmTime: String?,
     onAddWidget: () -> Unit,
     onAddCalendarWidget: () -> Unit,
+    onAddClockWidget: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -222,6 +234,40 @@ private fun ClockScreen(
             shape = RoundedCornerShape(26.dp)
         ) {
             Text(stringResource(R.string.add_mini_calendar_widget))
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        Text("Clock", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        AndroidView(
+            modifier = Modifier.size(180.dp).align(Alignment.CenterHorizontally),
+            factory = { context ->
+                android.view.LayoutInflater.from(context)
+                    .inflate(R.layout.widget_mini_clock, null, false)
+            },
+            update = { root ->
+                val now = Date()
+                val clock = root.findViewById<android.widget.TextClock>(R.id.mini_clock_time)
+                clock.format12Hour = if (use24Hour) "HH:mm" else "h:mm"
+                clock.format24Hour = if (use24Hour) "HH:mm" else "h:mm"
+                root.findViewById<android.widget.TextView>(R.id.mini_clock_am_pm).apply {
+                    text = SimpleDateFormat("a", Locale.getDefault()).format(now)
+                    visibility = if (use24Hour) {
+                        android.view.View.GONE
+                    } else {
+                        android.view.View.VISIBLE
+                    }
+                }
+                root.findViewById<android.widget.TextView>(R.id.mini_clock_date).text =
+                    SimpleDateFormat("EEEE  •  dd MMM", Locale.getDefault())
+                        .format(now)
+                        .uppercase(Locale.getDefault())
+            }
+        )
+        OutlinedButton(
+            onClick = onAddClockWidget,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(26.dp)
+        ) {
+            Text(stringResource(R.string.add_mini_clock_widget))
         }
     }
 }
@@ -373,7 +419,7 @@ private fun MiniCalendarPreview(modifier: Modifier = Modifier) {
             val now = Date()
             val calendar = Calendar.getInstance().apply { time = now }
             root.findViewById<android.widget.TextView>(R.id.mini_calendar_month).text =
-                SimpleDateFormat("dd-MM-yy EEE", Locale.getDefault())
+                SimpleDateFormat("dd-MM-yyyy EEE", Locale.getDefault())
                     .format(now)
                     .uppercase(Locale.getDefault())
 

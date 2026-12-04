@@ -32,7 +32,7 @@ class MiniCalendarWidgetProvider : AppWidgetProvider() {
             val views = RemoteViews(context.packageName, R.layout.widget_mini_calendar)
             views.setTextViewText(
                 R.id.mini_calendar_month,
-                SimpleDateFormat("dd-MM-yy EEE", Locale.getDefault())
+                SimpleDateFormat("dd-MM-yyyy EEE", Locale.getDefault())
                     .format(now)
                     .uppercase(Locale.getDefault())
             )

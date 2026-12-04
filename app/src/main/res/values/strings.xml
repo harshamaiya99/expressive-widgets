@@ -3,4 +3,6 @@
     <string name="widget_clock_calendar_description">Clock, alarm, and monthly calendar</string>
     <string name="widget_mini_calendar_description">2×2 monthly calendar</string>
     <string name="add_mini_calendar_widget">Add Calendar Widget</string>
+    <string name="widget_mini_clock_description">2×2 digital clock</string>
+    <string name="add_mini_clock_widget">Add Clock Widget</string>
 </resources>

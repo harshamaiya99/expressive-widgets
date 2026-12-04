@@ -14,7 +14,7 @@
         android:fontFamily="@font/google_sans"
         android:gravity="center"
         android:includeFontPadding="false"
-        android:text="04-12-26 FRI"
+        android:text="04-12-2026 FRI"
         android:textColor="#F7F5FF"
         android:textSize="12sp"
         android:textStyle="bold" />
