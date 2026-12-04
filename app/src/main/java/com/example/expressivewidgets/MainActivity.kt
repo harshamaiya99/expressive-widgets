@@ -9,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -76,6 +77,15 @@ class MainActivity : ComponentActivity() {
                     onAddClockWidget = {
                         requestWidgetPin(MiniClockWidgetProvider::class.java)
                     },
+                    onAddAnalogClockWidget = {
+                        requestWidgetPin(AnalogClockWidgetProvider::class.java)
+                    },
+                    onAddEnglishAnalogClockWidget = {
+                        requestWidgetPin(EnglishAnalogClockWidgetProvider::class.java)
+                    },
+                    onAddRomanAnalogClockWidget = {
+                        requestWidgetPin(RomanAnalogClockWidgetProvider::class.java)
+                    },
                     isDark = isDark,
                     onDarkChange = {
                         isDark = it
@@ -116,6 +126,18 @@ class MainActivity : ComponentActivity() {
         manager.getAppWidgetIds(miniClockProvider).forEach { widgetId ->
             MiniClockWidgetProvider.updateWidget(this, manager, widgetId)
         }
+        val analogClockProvider = ComponentName(this, AnalogClockWidgetProvider::class.java)
+        manager.getAppWidgetIds(analogClockProvider).forEach { widgetId ->
+            updateAnalogClockWidget(this, manager, widgetId, R.layout.widget_analog_clock)
+        }
+        val englishAnalogClockProvider = ComponentName(this, EnglishAnalogClockWidgetProvider::class.java)
+        manager.getAppWidgetIds(englishAnalogClockProvider).forEach { widgetId ->
+            updateAnalogClockWidget(this, manager, widgetId, R.layout.widget_analog_clock_english)
+        }
+        val romanAnalogClockProvider = ComponentName(this, RomanAnalogClockWidgetProvider::class.java)
+        manager.getAppWidgetIds(romanAnalogClockProvider).forEach { widgetId ->
+            updateAnalogClockWidget(this, manager, widgetId, R.layout.widget_analog_clock_roman)
+        }
     }
 
     private fun updatePreviewAlarm(use24Hour: Boolean) {
@@ -142,6 +164,9 @@ private fun WidgetGalleryApp(
     onAddWidget: () -> Unit,
     onAddCalendarWidget: () -> Unit,
     onAddClockWidget: () -> Unit,
+    onAddAnalogClockWidget: () -> Unit,
+    onAddEnglishAnalogClockWidget: () -> Unit,
+    onAddRomanAnalogClockWidget: () -> Unit,
     isDark: Boolean,
     onDarkChange: (Boolean) -> Unit,
     dynamicColor: Boolean,
@@ -178,6 +203,9 @@ private fun WidgetGalleryApp(
                 onAddWidget = onAddWidget,
                 onAddCalendarWidget = onAddCalendarWidget,
                 onAddClockWidget = onAddClockWidget,
+                onAddAnalogClockWidget = onAddAnalogClockWidget,
+                onAddEnglishAnalogClockWidget = onAddEnglishAnalogClockWidget,
+                onAddRomanAnalogClockWidget = onAddRomanAnalogClockWidget,
                 modifier = Modifier.padding(padding)
             )
             Section.Settings -> SettingsScreen(
@@ -200,6 +228,9 @@ private fun ClockScreen(
     onAddWidget: () -> Unit,
     onAddCalendarWidget: () -> Unit,
     onAddClockWidget: () -> Unit,
+    onAddAnalogClockWidget: () -> Unit,
+    onAddEnglishAnalogClockWidget: () -> Unit,
+    onAddRomanAnalogClockWidget: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -269,6 +300,48 @@ private fun ClockScreen(
         ) {
             Text(stringResource(R.string.add_mini_clock_widget))
         }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        Text("Analog Clock", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        AnalogClockPreview(R.layout.widget_analog_clock)
+        OutlinedButton(
+            onClick = onAddAnalogClockWidget,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(26.dp)
+        ) {
+            Text(stringResource(R.string.add_analog_clock_widget))
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        Text("English Number Clock", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        AnalogClockPreview(R.layout.widget_analog_clock_english)
+        OutlinedButton(
+            onClick = onAddEnglishAnalogClockWidget,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(26.dp)
+        ) {
+            Text(stringResource(R.string.add_analog_clock_english_widget))
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        Text("Roman Numeral Clock", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        AnalogClockPreview(R.layout.widget_analog_clock_roman)
+        OutlinedButton(
+            onClick = onAddRomanAnalogClockWidget,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(26.dp)
+        ) {
+            Text(stringResource(R.string.add_analog_clock_roman_widget))
+        }
+    }
+}
+
+@Composable
+private fun AnalogClockPreview(layoutId: Int) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        AndroidView(
+            modifier = Modifier.size(180.dp),
+            factory = { context ->
+                android.view.LayoutInflater.from(context).inflate(layoutId, null, false)
+            }
+        )
     }
 }
 

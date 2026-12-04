@@ -5,4 +5,10 @@
     <string name="add_mini_calendar_widget">Add Calendar Widget</string>
     <string name="widget_mini_clock_description">2×2 digital clock</string>
     <string name="add_mini_clock_widget">Add Clock Widget</string>
+    <string name="widget_analog_clock_description">2×2 analog clock</string>
+    <string name="add_analog_clock_widget">Add Analog Clock Widget</string>
+    <string name="widget_analog_clock_english_description">2×2 analog clock with English numbers</string>
+    <string name="add_analog_clock_english_widget">Add English Number Clock</string>
+    <string name="widget_analog_clock_roman_description">2×2 analog clock with Roman numerals</string>
+    <string name="add_analog_clock_roman_widget">Add Roman Numeral Clock</string>
 </resources>

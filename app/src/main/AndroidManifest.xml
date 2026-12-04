@@ -77,6 +77,39 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/mini_clock_widget_info" />
         </receiver>
+        <receiver
+            android:name=".AnalogClockWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_analog_clock_description">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/analog_clock_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".EnglishAnalogClockWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_analog_clock_english_description">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/analog_clock_english_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".RomanAnalogClockWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_analog_clock_roman_description">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/analog_clock_roman_widget_info" />
+        </receiver>
     </application>
 
 </manifest>

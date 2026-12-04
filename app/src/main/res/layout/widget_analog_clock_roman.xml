@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/analog_clock_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background">
+
+    <AnalogClock
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:dial="@drawable/analog_clock_dial_numbers"
+        android:hand_hour="@drawable/analog_hour_hand_numbered"
+        android:hand_minute="@drawable/analog_minute_hand_numbered"
+        android:padding="12dp" />
+
+    <TextView
+        android:layout_width="28dp"
+        android:layout_height="20dp"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="6dp"
+        android:fontFamily="@font/google_sans"
+        android:gravity="center"
+        android:text="XII"
+        android:textColor="#F7F5FF"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+    <TextView
+        android:layout_width="28dp"
+        android:layout_height="20dp"
+        android:layout_gravity="top|right"
+        android:layout_marginTop="14dp"
+        android:layout_marginRight="34dp"
+        android:fontFamily="@font/google_sans"
+        android:gravity="center"
+        android:text="I"
+        android:textColor="#F7F5FF"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+    <TextView
+        android:layout_width="28dp"
+        android:layout_height="20dp"
+        android:layout_gravity="top|right"
+        android:layout_marginTop="38dp"
+        android:layout_marginRight="11dp"
+        android:fontFamily="@font/google_sans"
+        android:gravity="center"
+        android:text="II"
+        android:textColor="#F7F5FF"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+    <TextView
+        android:layout_width="28dp"
+        android:layout_height="20dp"
+        android:layout_gravity="center_vertical|right"
+        android:layout_marginRight="2dp"
+        android:fontFamily="@font/google_sans"
+        android:gravity="center"
+        android:text="III"
+        android:textColor="#F7F5FF"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+    <TextView
+        android:layout_width="28dp"
+        android:layout_height="20dp"
+        android:layout_gravity="bottom|right"
+        android:layout_marginRight="11dp"
+        android:layout_marginBottom="38dp"
+        android:fontFamily="@font/google_sans"
+        android:gravity="center"
+        android:text="IV"
+        android:textColor="#F7F5FF"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+    <TextView
+        android:layout_width="28dp"
+        android:layout_height="20dp"
+        android:layout_gravity="bottom|right"
+        android:layout_marginRight="34dp"
+        android:layout_marginBottom="14dp"
+        android:fontFamily="@font/google_sans"
+        android:gravity="center"
+        android:text="V"
+        android:textColor="#F7F5FF"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+    <TextView
+        android:layout_width="28dp"
+        android:layout_height="20dp"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="6dp"
+        android:fontFamily="@font/google_sans"
+        android:gravity="center"
+        android:text="VI"
+        android:textColor="#F7F5FF"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+    <TextView
+        android:layout_width="28dp"
+        android:layout_height="20dp"
+        android:layout_gravity="bottom|left"
+        android:layout_marginLeft="34dp"
+        android:layout_marginBottom="14dp"
+        android:fontFamily="@font/google_sans"
+        android:gravity="center"
+        android:text="VII"
+        android:textColor="#F7F5FF"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+    <TextView
+        android:layout_width="28dp"
+        android:layout_height="20dp"
+        android:layout_gravity="bottom|left"
+        android:layout_marginLeft="11dp"
+        android:layout_marginBottom="38dp"
+        android:fontFamily="@font/google_sans"
+        android:gravity="center"
+        android:text="VIII"
+        android:textColor="#F7F5FF"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+    <TextView
+        android:layout_width="28dp"
+        android:layout_height="20dp"
+        android:layout_gravity="center_vertical|left"
+        android:layout_marginLeft="2dp"
+        android:fontFamily="@font/google_sans"
+        android:gravity="center"
+        android:text="IX"
+        android:textColor="#F7F5FF"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+    <TextView
+        android:layout_width="28dp"
+        android:layout_height="20dp"
+        android:layout_gravity="top|left"
+        android:layout_marginLeft="11dp"
+        android:layout_marginTop="38dp"
+        android:fontFamily="@font/google_sans"
+        android:gravity="center"
+        android:text="X"
+        android:textColor="#F7F5FF"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+    <TextView
+        android:layout_width="28dp"
+        android:layout_height="20dp"
+        android:layout_gravity="top|left"
+        android:layout_marginLeft="34dp"
+        android:layout_marginTop="14dp"
+        android:fontFamily="@font/google_sans"
+        android:gravity="center"
+        android:text="XI"
+        android:textColor="#F7F5FF"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+</FrameLayout>
