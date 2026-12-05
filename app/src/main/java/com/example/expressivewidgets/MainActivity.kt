@@ -65,6 +65,7 @@ private enum class Section(val title: String, val icon: Int) {
 private enum class GalleryWidget(val title: String) {
     ClockCalendar("Clock & Calendar"),
     Calendar("Calendar"),
+    DateWeek("Date & Week"),
     Clock("Clock"),
     AnalogClock("Analog Clock"),
     EnglishClock("English Number Clock"),
@@ -90,6 +91,9 @@ class MainActivity : ComponentActivity() {
                     },
                     onAddCalendarWidget = { darkTheme ->
                         requestWidgetPin(MiniCalendarWidgetProvider::class.java, darkTheme)
+                    },
+                    onAddDateWeekWidget = { darkTheme ->
+                        requestWidgetPin(DateWeekWidgetProvider::class.java, darkTheme)
                     },
                     onAddClockWidget = { darkTheme ->
                         requestWidgetPin(MiniClockWidgetProvider::class.java, darkTheme)
@@ -196,6 +200,7 @@ private fun WidgetGalleryApp(
     previewAlarmTime: String?,
     onAddWidget: (Boolean) -> Unit,
     onAddCalendarWidget: (Boolean) -> Unit,
+    onAddDateWeekWidget: (Boolean) -> Unit,
     onAddClockWidget: (Boolean) -> Unit,
     onAddAnalogClockWidget: (Boolean) -> Unit,
     onAddEnglishAnalogClockWidget: (Boolean) -> Unit,
@@ -236,6 +241,7 @@ private fun WidgetGalleryApp(
                 isDark = isDark,
                 onAddWidget = onAddWidget,
                 onAddCalendarWidget = onAddCalendarWidget,
+                onAddDateWeekWidget = onAddDateWeekWidget,
                 onAddClockWidget = onAddClockWidget,
                 onAddAnalogClockWidget = onAddAnalogClockWidget,
                 onAddEnglishAnalogClockWidget = onAddEnglishAnalogClockWidget,
@@ -262,6 +268,7 @@ private fun GalleryScreen(
     isDark: Boolean,
     onAddWidget: (Boolean) -> Unit,
     onAddCalendarWidget: (Boolean) -> Unit,
+    onAddDateWeekWidget: (Boolean) -> Unit,
     onAddClockWidget: (Boolean) -> Unit,
     onAddAnalogClockWidget: (Boolean) -> Unit,
     onAddEnglishAnalogClockWidget: (Boolean) -> Unit,
@@ -275,6 +282,7 @@ private fun GalleryScreen(
         when (widget) {
             GalleryWidget.ClockCalendar -> onAddWidget(darkTheme)
             GalleryWidget.Calendar -> onAddCalendarWidget(darkTheme)
+            GalleryWidget.DateWeek -> onAddDateWeekWidget(darkTheme)
             GalleryWidget.Clock -> onAddClockWidget(darkTheme)
             GalleryWidget.AnalogClock -> onAddAnalogClockWidget(darkTheme)
             GalleryWidget.EnglishClock -> onAddEnglishAnalogClockWidget(darkTheme)
@@ -437,6 +445,10 @@ private fun WidgetPreview(
             Modifier.size(if (compact) 132.dp else 220.dp),
             isDark
         )
+        GalleryWidget.DateWeek -> DateWeekPreview(
+            Modifier.size(if (compact) 132.dp else 220.dp),
+            isDark
+        )
         GalleryWidget.Clock -> MiniClockPreview(use24Hour, compact, isDark)
         GalleryWidget.AnalogClock -> AnalogClockPreview(
             R.layout.widget_analog_clock,
@@ -454,6 +466,47 @@ private fun WidgetPreview(
             isDark
         )
     }
+}
+
+@Composable
+private fun DateWeekPreview(modifier: Modifier = Modifier, isDark: Boolean) {
+    AndroidView(
+        modifier = modifier,
+        factory = { context ->
+            android.view.LayoutInflater.from(context)
+                .inflate(R.layout.widget_date_week, null, false)
+        },
+        update = { root ->
+            val now = Date()
+            val calendar = Calendar.getInstance().apply { time = now }
+            val colors = widgetColorsForTheme(isDark)
+            root.setBackgroundResource(colors.backgroundDrawable)
+            root.findViewById<android.widget.TextView>(R.id.date_week_day_number).apply {
+                setTextColor(colors.foreground)
+                text = calendar.get(Calendar.DAY_OF_MONTH).toString()
+            }
+            root.findViewById<android.widget.TextView>(R.id.date_week_weekday).apply {
+                setTextColor(colors.accent)
+                text = SimpleDateFormat("EEE", Locale.getDefault())
+                    .format(now)
+                    .uppercase(Locale.getDefault())
+            }
+            root.findViewById<android.widget.TextView>(R.id.date_week_month_year).apply {
+                setTextColor(colors.foreground)
+                text = SimpleDateFormat("MMM yyyy", Locale.getDefault())
+                    .format(now)
+                    .uppercase(Locale.getDefault())
+            }
+            root.findViewById<android.widget.TextView>(R.id.date_week_week_number).apply {
+                setBackgroundResource(colors.todayDrawable)
+                setTextColor(colors.todayForeground)
+                text = root.context.getString(
+                    R.string.widget_week_number,
+                    calendar.get(Calendar.WEEK_OF_YEAR)
+                )
+            }
+        }
+    )
 }
 
 @Composable

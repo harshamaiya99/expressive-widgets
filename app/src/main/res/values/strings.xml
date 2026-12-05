@@ -4,6 +4,8 @@
     <string name="widget_clock_calendar_description">Clock, alarm, and monthly calendar</string>
     <string name="add_widget">Add Widget</string>
     <string name="widget_mini_calendar_description">2×2 monthly calendar</string>
+    <string name="widget_date_week_description">2×2 date and week number</string>
+    <string name="widget_week_number">W%1$02d</string>
     <string name="widget_mini_clock_description">2×2 digital clock</string>
     <string name="widget_analog_clock_description">2×2 analog clock</string>
     <string name="widget_analog_clock_english_description">2×2 analog clock with English numbers</string>
