@@ -39,14 +39,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -258,15 +265,17 @@ private fun WidgetGalleryApp(
     onTimeFormatChange: (GalleryWidget, Boolean) -> Unit
 ) {
     var section by remember { mutableStateOf(Section.Gallery) }
+    var gallerySearchActive by remember { mutableStateOf(false) }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            Box(
+            Row(
                 Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(horizontal = 24.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
                     shape = RoundedCornerShape(50),
@@ -287,7 +296,12 @@ private fun WidgetGalleryApp(
                                         if (selected) MaterialTheme.colorScheme.secondaryContainer
                                         else MaterialTheme.colorScheme.surfaceContainer
                                     )
-                                    .clickable(role = Role.Tab) { section = destination }
+                                    .clickable(role = Role.Tab) {
+                                        section = destination
+                                        if (destination != Section.Gallery) {
+                                            gallerySearchActive = false
+                                        }
+                                    }
                                     .padding(horizontal = 18.dp, vertical = 12.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -316,6 +330,36 @@ private fun WidgetGalleryApp(
                         }
                     }
                 }
+                if (section == Section.Gallery) {
+                    Spacer(Modifier.size(12.dp))
+                    Surface(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clickable(
+                                role = Role.Button,
+                                onClick = { gallerySearchActive = !gallerySearchActive }
+                            ),
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        tonalElevation = 3.dp
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                painter = painterResource(
+                                    if (gallerySearchActive) R.drawable.ic_close
+                                    else R.drawable.ic_search
+                                ),
+                                contentDescription = if (gallerySearchActive) {
+                                    "Close widget search"
+                                } else {
+                                    "Search widgets"
+                                },
+                                modifier = Modifier.size(24.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             }
         }
     ) { padding ->
@@ -334,6 +378,8 @@ private fun WidgetGalleryApp(
                 onAddEnglishAnalogClockWidget = onAddEnglishAnalogClockWidget,
                 onAddRomanAnalogClockWidget = onAddRomanAnalogClockWidget,
                 onTimeFormatChange = onTimeFormatChange,
+                searchActive = gallerySearchActive,
+                onSearchClose = { gallerySearchActive = false },
                 modifier = Modifier.padding(padding)
             )
             Section.Settings -> SettingsScreen(
@@ -362,10 +408,27 @@ private fun GalleryScreen(
     onAddEnglishAnalogClockWidget: (Boolean) -> Unit,
     onAddRomanAnalogClockWidget: (Boolean) -> Unit,
     onTimeFormatChange: (GalleryWidget, Boolean) -> Unit,
+    searchActive: Boolean,
+    onSearchClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var selectedWidget by remember { mutableStateOf<GalleryWidget?>(null) }
-    BackHandler(enabled = selectedWidget != null) { selectedWidget = null }
+    var searchQuery by remember { mutableStateOf("") }
+    val searchFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    LaunchedEffect(searchActive) {
+        if (searchActive) {
+            selectedWidget = null
+            searchFocusRequester.requestFocus()
+            keyboardController?.show()
+        } else {
+            searchQuery = ""
+            keyboardController?.hide()
+        }
+    }
+    BackHandler(enabled = searchActive || selectedWidget != null) {
+        if (searchActive) onSearchClose() else selectedWidget = null
+    }
 
     val addSelectedWidget: (GalleryWidget, Boolean, Boolean) -> Unit =
         { widget, darkTheme, use24Hour ->
@@ -381,35 +444,78 @@ private fun GalleryScreen(
     }
 
     val currentWidget = selectedWidget
-    if (currentWidget == null) {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            modifier = modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            GalleryWidget.entries.forEach { widget ->
-                item(
-                    span = {
-                        if (widget == GalleryWidget.ClockCalendar) {
-                            GridItemSpan(maxLineSpan)
-                        } else {
-                            GridItemSpan(1)
-                        }
-                    }
-                ) {
-                    WidgetGalleryCard(
-                        title = widget.title,
-                        onClick = { selectedWidget = widget }
-                    ) {
-                        WidgetPreview(
-                            widget,
-                            widgetTimeFormats[widget] ?: false,
-                            alarmTime,
-                            isDark,
-                            compact = true
+    if (currentWidget == null || searchActive) {
+        val matchingWidgets = GalleryWidget.entries.filter {
+            it.title.contains(searchQuery.trim(), ignoreCase = true)
+        }
+        Column(modifier.fillMaxSize()) {
+            if (searchActive) {
+                TextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                        .focusRequester(searchFocusRequester),
+                    shape = RoundedCornerShape(28.dp),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        disabledIndicatorColor = Color.Transparent
+                    ),
+                    placeholder = { Text("Search widgets") },
+                    leadingIcon = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_search),
+                            contentDescription = null
                         )
+                    },
+                    singleLine = true
+                )
+            }
+            if (matchingWidgets.isEmpty()) {
+                Box(
+                    Modifier.weight(1f).fillMaxWidth().padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "No widgets found",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    matchingWidgets.forEach { widget ->
+                        item(
+                            span = {
+                                if (widget == GalleryWidget.ClockCalendar) {
+                                    GridItemSpan(maxLineSpan)
+                                } else {
+                                    GridItemSpan(1)
+                                }
+                            }
+                        ) {
+                            WidgetGalleryCard(
+                                title = widget.title,
+                                onClick = { selectedWidget = widget }
+                            ) {
+                                WidgetPreview(
+                                    widget,
+                                    widgetTimeFormats[widget] ?: false,
+                                    alarmTime,
+                                    isDark,
+                                    compact = true
+                                )
+                            }
+                        }
                     }
                 }
             }
