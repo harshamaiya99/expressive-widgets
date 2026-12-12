@@ -5,6 +5,7 @@ import android.graphics.Color
 import java.util.concurrent.TimeUnit
 
 internal data class WidgetColors(
+    val isDarkTheme: Boolean,
     val background: Int,
     val foreground: Int,
     val secondary: Int,
@@ -83,6 +84,7 @@ private fun pendingWidgetThemeKey(provider: Class<*>) =
 internal fun widgetColorsForTheme(useDarkTheme: Boolean): WidgetColors =
     if (useDarkTheme) {
         WidgetColors(
+            isDarkTheme = true,
             background = Color.rgb(36, 37, 48),
             foreground = Color.rgb(247, 245, 255),
             secondary = Color.rgb(185, 183, 199),
@@ -95,6 +97,7 @@ internal fun widgetColorsForTheme(useDarkTheme: Boolean): WidgetColors =
         )
     } else {
         WidgetColors(
+            isDarkTheme = false,
             background = Color.rgb(242, 240, 248),
             foreground = Color.rgb(35, 33, 45),
             secondary = Color.rgb(91, 89, 103),

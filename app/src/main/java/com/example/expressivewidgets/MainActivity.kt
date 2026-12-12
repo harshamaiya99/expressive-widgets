@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,9 +33,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -216,20 +216,60 @@ private fun WidgetGalleryApp(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                Section.entries.forEach { destination ->
-                    NavigationBarItem(
-                        selected = section == destination,
-                        onClick = { section = destination },
-                        icon = {
-                            Icon(
-                                painter = painterResource(destination.icon),
-                                contentDescription = null,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        },
-                        label = { Text(destination.title, maxLines = 1) }
-                    )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    tonalElevation = 3.dp
+                ) {
+                    Row(
+                        Modifier.padding(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Section.entries.forEach { destination ->
+                            val selected = section == destination
+                            Row(
+                                Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(
+                                        if (selected) MaterialTheme.colorScheme.secondaryContainer
+                                        else MaterialTheme.colorScheme.surfaceContainer
+                                    )
+                                    .clickable(role = Role.Tab) { section = destination }
+                                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    painter = painterResource(destination.icon),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(22.dp),
+                                    tint = if (selected) {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                                Text(
+                                    destination.title,
+                                    maxLines = 1,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -246,6 +286,7 @@ private fun WidgetGalleryApp(
                 onAddAnalogClockWidget = onAddAnalogClockWidget,
                 onAddEnglishAnalogClockWidget = onAddEnglishAnalogClockWidget,
                 onAddRomanAnalogClockWidget = onAddRomanAnalogClockWidget,
+                onTimeFormatChange = onTimeFormatChange,
                 modifier = Modifier.padding(padding)
             )
             Section.Settings -> SettingsScreen(
@@ -253,8 +294,6 @@ private fun WidgetGalleryApp(
                 onDarkChange = onDarkChange,
                 dynamicColor = dynamicColor,
                 onDynamicColorChange = onDynamicColorChange,
-                use24Hour = use24Hour,
-                onTimeFormatChange = onTimeFormatChange,
                 modifier = Modifier.padding(padding)
             )
         }
@@ -273,6 +312,7 @@ private fun GalleryScreen(
     onAddAnalogClockWidget: (Boolean) -> Unit,
     onAddEnglishAnalogClockWidget: (Boolean) -> Unit,
     onAddRomanAnalogClockWidget: (Boolean) -> Unit,
+    onTimeFormatChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var selectedWidget by remember { mutableStateOf<GalleryWidget?>(null) }
@@ -330,6 +370,7 @@ private fun GalleryScreen(
             use24Hour = use24Hour,
             alarmTime = alarmTime,
             isDark = isDark,
+            onTimeFormatChange = onTimeFormatChange,
             onBack = { selectedWidget = null },
             onAdd = { darkTheme -> addSelectedWidget(currentWidget, darkTheme) },
             modifier = modifier
@@ -372,6 +413,7 @@ private fun WidgetDetailsScreen(
     use24Hour: Boolean,
     alarmTime: String?,
     isDark: Boolean,
+    onTimeFormatChange: (Boolean) -> Unit,
     onBack: () -> Unit,
     onAdd: (Boolean) -> Unit,
     modifier: Modifier = Modifier
@@ -397,6 +439,25 @@ private fun WidgetDetailsScreen(
             contentAlignment = Alignment.Center
         ) {
             WidgetPreview(widget, use24Hour, alarmTime, widgetDarkTheme, compact = false)
+        }
+        if (widget == GalleryWidget.ClockCalendar || widget == GalleryWidget.Clock) {
+            Text(
+                "Time format",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FilterChip(
+                    selected = !use24Hour,
+                    onClick = { onTimeFormatChange(false) },
+                    label = { Text("12-hour") }
+                )
+                FilterChip(
+                    selected = use24Hour,
+                    onClick = { onTimeFormatChange(true) },
+                    label = { Text("24-hour") }
+                )
+            }
         }
         Text(
             "Widget theme",
@@ -451,17 +512,16 @@ private fun WidgetPreview(
         )
         GalleryWidget.Clock -> MiniClockPreview(use24Hour, compact, isDark)
         GalleryWidget.AnalogClock -> AnalogClockPreview(
-            R.layout.widget_analog_clock,
-            if (compact) 132.dp else 220.dp,
-            isDark
+            analogClockLayout(R.layout.widget_analog_clock, isDark),
+            if (compact) 132.dp else 220.dp
         )
         GalleryWidget.EnglishClock -> AnalogClockPreview(
-            R.layout.widget_analog_clock_english,
+            analogClockLayout(R.layout.widget_analog_clock_english, isDark),
             if (compact) 132.dp else 220.dp,
             isDark
         )
         GalleryWidget.RomanClock -> AnalogClockPreview(
-            R.layout.widget_analog_clock_roman,
+            analogClockLayout(R.layout.widget_analog_clock_roman, isDark),
             if (compact) 132.dp else 220.dp,
             isDark
         )
@@ -551,7 +611,7 @@ private fun MiniClockPreview(use24Hour: Boolean, compact: Boolean, isDark: Boole
 private fun AnalogClockPreview(
     layoutId: Int,
     size: androidx.compose.ui.unit.Dp = 180.dp,
-    isDark: Boolean
+    isDark: Boolean = true
 ) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         AndroidView(
@@ -560,7 +620,19 @@ private fun AnalogClockPreview(
                 android.view.LayoutInflater.from(context).inflate(layoutId, null, false)
             },
             update = { root ->
-                root.setBackgroundResource(widgetColorsForTheme(isDark).backgroundDrawable)
+                if (layoutId != R.layout.widget_analog_clock &&
+                    layoutId != R.layout.widget_analog_clock_light
+                ) {
+                    val foreground = widgetColorsForTheme(isDark).foreground
+                    listOf(
+                        R.id.analog_number_1, R.id.analog_number_2, R.id.analog_number_3,
+                        R.id.analog_number_4, R.id.analog_number_5, R.id.analog_number_6,
+                        R.id.analog_number_7, R.id.analog_number_8, R.id.analog_number_9,
+                        R.id.analog_number_10, R.id.analog_number_11, R.id.analog_number_12
+                    ).forEach { id ->
+                        root.findViewById<android.widget.TextView>(id).setTextColor(foreground)
+                    }
+                }
             }
         )
     }
@@ -572,8 +644,6 @@ private fun SettingsScreen(
     onDarkChange: (Boolean) -> Unit,
     dynamicColor: Boolean,
     onDynamicColorChange: (Boolean) -> Unit,
-    use24Hour: Boolean,
-    onTimeFormatChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(modifier.fillMaxSize().padding(24.dp),     verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -586,8 +656,6 @@ private fun SettingsScreen(
             SettingToggle("Dark theme", isDark, onDarkChange)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             SettingToggle("Dynamic color", dynamicColor, onDynamicColorChange)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            SettingToggle("24-hour time", use24Hour, onTimeFormatChange)
         }
     }
 }

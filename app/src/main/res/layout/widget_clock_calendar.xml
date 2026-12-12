@@ -59,8 +59,8 @@
 
             <ImageView
                 android:id="@+id/widget_alarm_icon"
-                android:layout_width="20dp"
-                android:layout_height="20dp"
+                android:layout_width="12dp"
+                android:layout_height="12dp"
                 android:src="@drawable/ic_alarm"
                 android:tint="#B8A7FF" />
 
