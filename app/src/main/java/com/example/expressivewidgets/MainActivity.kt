@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,12 +54,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.expressivewidgets.ui.theme.ExpressiveWidgetsTheme
 import java.util.Calendar
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 private enum class Section(val title: String, val icon: Int) {
     Gallery("Gallery", R.drawable.ic_clock), Settings("Settings", R.drawable.ic_settings)
@@ -519,16 +525,20 @@ private fun WidgetPreview(
         GalleryWidget.Clock -> MiniClockPreview(use24Hour, compact, isDark)
         GalleryWidget.AnalogClock -> AnalogClockPreview(
             analogClockLayout(R.layout.widget_analog_clock, isDark),
-            if (compact) 132.dp else 220.dp
+            if (compact) 132.dp else 220.dp,
+            compact,
+            isDark
         )
         GalleryWidget.EnglishClock -> AnalogClockPreview(
             analogClockLayout(R.layout.widget_analog_clock_english, isDark),
             if (compact) 132.dp else 220.dp,
+            compact,
             isDark
         )
         GalleryWidget.RomanClock -> AnalogClockPreview(
             analogClockLayout(R.layout.widget_analog_clock_roman, isDark),
             if (compact) 132.dp else 220.dp,
+            compact,
             isDark
         )
     }
@@ -617,9 +627,24 @@ private fun MiniClockPreview(use24Hour: Boolean, compact: Boolean, isDark: Boole
 private fun AnalogClockPreview(
     layoutId: Int,
     size: androidx.compose.ui.unit.Dp = 180.dp,
+    compact: Boolean,
     isDark: Boolean = true
 ) {
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    val numeralLabels = when (layoutId) {
+        R.layout.widget_analog_clock_english,
+        R.layout.widget_analog_clock_english_light -> listOf(
+            "12", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"
+        )
+        R.layout.widget_analog_clock_roman,
+        R.layout.widget_analog_clock_roman_light -> listOf(
+            "XII", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"
+        )
+        else -> emptyList()
+    }
+    BoxWithConstraints(
+        if (compact) Modifier.fillMaxWidth() else Modifier.size(size),
+        contentAlignment = Alignment.Center
+    ) {
         AndroidView(
             modifier = Modifier.size(size),
             factory = { context ->
@@ -636,11 +661,42 @@ private fun AnalogClockPreview(
                         R.id.analog_number_7, R.id.analog_number_8, R.id.analog_number_9,
                         R.id.analog_number_10, R.id.analog_number_11, R.id.analog_number_12
                     ).forEach { id ->
-                        root.findViewById<android.widget.TextView>(id).setTextColor(foreground)
+                        root.findViewById<android.widget.TextView>(id).apply {
+                            setTextColor(foreground)
+                            if (!compact) visibility = android.view.View.GONE
+                        }
                     }
                 }
             }
         )
+        if (!compact && numeralLabels.isNotEmpty()) {
+            val colors = widgetColorsForTheme(isDark)
+            val numeralRadius = maxWidth * 0.33f
+            numeralLabels.forEachIndexed { index, label ->
+                val angle = (index * 30 - 90) * PI / 180
+                Box(
+                    Modifier
+                        .align(Alignment.Center)
+                        .offset(
+                            x = numeralRadius * cos(angle).toFloat(),
+                            y = numeralRadius * sin(angle).toFloat()
+                        )
+                        .size(28.dp, 20.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        color = androidx.compose.ui.graphics.Color(colors.foreground),
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = if (layoutId == R.layout.widget_analog_clock_roman ||
+                            layoutId == R.layout.widget_analog_clock_roman_light
+                        ) 11.sp else 12.sp,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
     }
 }
 
