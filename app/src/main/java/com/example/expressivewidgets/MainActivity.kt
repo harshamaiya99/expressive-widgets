@@ -474,6 +474,13 @@ private fun GalleryScreen(
                     },
                     singleLine = true
                 )
+            } else {
+                Text(
+                    text = stringResource(R.string.gallery_title),
+                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp),
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
             if (matchingWidgets.isEmpty()) {
                 Box(
