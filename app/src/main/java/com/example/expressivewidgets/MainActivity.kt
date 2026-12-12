@@ -80,6 +80,9 @@ private enum class GalleryWidget(val title: String) {
     RomanClock("Roman Numeral Clock")
 }
 
+private fun widgetPreviewTimeFormatKey(widget: GalleryWidget) =
+    "widget_preview_24_hour_${widget.name}"
+
 class MainActivity : ComponentActivity() {
     private var previewAlarmTime by mutableStateOf<String?>(null)
 
@@ -97,12 +100,21 @@ class MainActivity : ComponentActivity() {
                 )
             }
             var dynamicColor by remember { mutableStateOf(preferences.getBoolean("dynamic_color", true)) }
-            var use24Hour by remember { mutableStateOf(preferences.getBoolean("24_hour_time", false)) }
+            var widgetTimeFormats by remember {
+                mutableStateOf(
+                    GalleryWidget.entries.associateWith { widget ->
+                        preferences.getBoolean(
+                            widgetPreviewTimeFormatKey(widget),
+                            preferences.getBoolean("24_hour_time", false)
+                        )
+                    }
+                )
+            }
             ExpressiveWidgetsTheme(darkTheme = isDark, dynamicColor = dynamicColor) {
                 WidgetGalleryApp(
                     previewAlarmTime = previewAlarmTime,
-                    onAddWidget = { darkTheme ->
-                        requestWidgetPin(ClockCalendarWidgetProvider::class.java, darkTheme)
+                    onAddWidget = { darkTheme, use24Hour ->
+                        requestWidgetPin(ClockCalendarWidgetProvider::class.java, darkTheme, use24Hour)
                     },
                     onAddCalendarWidget = { darkTheme ->
                         requestWidgetPin(MiniCalendarWidgetProvider::class.java, darkTheme)
@@ -110,8 +122,8 @@ class MainActivity : ComponentActivity() {
                     onAddDateWeekWidget = { darkTheme ->
                         requestWidgetPin(DateWeekWidgetProvider::class.java, darkTheme)
                     },
-                    onAddClockWidget = { darkTheme ->
-                        requestWidgetPin(MiniClockWidgetProvider::class.java, darkTheme)
+                    onAddClockWidget = { darkTheme, use24Hour ->
+                        requestWidgetPin(MiniClockWidgetProvider::class.java, darkTheme, use24Hour)
                     },
                     onAddAnalogClockWidget = { darkTheme ->
                         requestWidgetPin(AnalogClockWidgetProvider::class.java, darkTheme)
@@ -139,16 +151,15 @@ class MainActivity : ComponentActivity() {
                         dynamicColor = it
                         preferences.edit().putBoolean("dynamic_color", it).apply()
                     },
-                    use24Hour = use24Hour,
-                    onTimeFormatChange = {
-                        use24Hour = it
-                        preferences.edit().putBoolean("24_hour_time", it).apply()
-                        updatePreviewAlarm(it)
-                        val manager = AppWidgetManager.getInstance(this)
-                        manager.getAppWidgetIds(ComponentName(this, ClockCalendarWidgetProvider::class.java))
-                            .forEach { id -> ClockCalendarWidgetProvider.updateWidget(this, manager, id) }
-                        manager.getAppWidgetIds(ComponentName(this, MiniClockWidgetProvider::class.java))
-                            .forEach { id -> MiniClockWidgetProvider.updateWidget(this, manager, id) }
+                    widgetTimeFormats = widgetTimeFormats,
+                    onTimeFormatChange = { widget, use24Hour ->
+                        widgetTimeFormats = widgetTimeFormats + (widget to use24Hour)
+                        preferences.edit()
+                            .putBoolean(widgetPreviewTimeFormatKey(widget), use24Hour)
+                            .apply()
+                        if (widget == GalleryWidget.ClockCalendar) {
+                            updatePreviewAlarm(use24Hour)
+                        }
                     }
                 )
             }
@@ -159,7 +170,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         val preferences = getSharedPreferences("gallery_preferences", MODE_PRIVATE)
-        updatePreviewAlarm(preferences.getBoolean("24_hour_time", false))
+        updatePreviewAlarm(
+            preferences.getBoolean(
+                widgetPreviewTimeFormatKey(GalleryWidget.ClockCalendar),
+                preferences.getBoolean("24_hour_time", false)
+            )
+        )
         val manager = AppWidgetManager.getInstance(this)
         val provider = ComponentName(this, ClockCalendarWidgetProvider::class.java)
         manager.getAppWidgetIds(provider).forEach { widgetId ->
@@ -189,11 +205,13 @@ class MainActivity : ComponentActivity() {
 
     private fun requestWidgetPin(
         provider: Class<out android.appwidget.AppWidgetProvider>,
-        darkTheme: Boolean
+        darkTheme: Boolean,
+        use24Hour: Boolean? = null
     ) {
         val manager = AppWidgetManager.getInstance(this)
         if (manager.isRequestPinAppWidgetSupported) {
             savePendingWidgetTheme(this, provider, darkTheme)
+            use24Hour?.let { savePendingWidgetTimeFormat(this, provider, it) }
             val callbackIntent = Intent(this, WidgetAddedActivity::class.java)
             val callback = PendingIntent.getActivity(
                 this,
@@ -206,7 +224,10 @@ class MainActivity : ComponentActivity() {
                 null,
                 callback
             )
-            if (!requested) clearPendingWidgetTheme(this, provider)
+            if (!requested) {
+                clearPendingWidgetTheme(this, provider)
+                clearPendingWidgetTimeFormat(this, provider)
+            }
         } else {
             android.widget.Toast.makeText(
                 this,
@@ -220,10 +241,10 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun WidgetGalleryApp(
     previewAlarmTime: String?,
-    onAddWidget: (Boolean) -> Unit,
+    onAddWidget: (Boolean, Boolean) -> Unit,
     onAddCalendarWidget: (Boolean) -> Unit,
     onAddDateWeekWidget: (Boolean) -> Unit,
-    onAddClockWidget: (Boolean) -> Unit,
+    onAddClockWidget: (Boolean, Boolean) -> Unit,
     onAddAnalogClockWidget: (Boolean) -> Unit,
     onAddEnglishAnalogClockWidget: (Boolean) -> Unit,
     onAddRomanAnalogClockWidget: (Boolean) -> Unit,
@@ -233,8 +254,8 @@ private fun WidgetGalleryApp(
     onDarkChange: (Boolean) -> Unit,
     dynamicColor: Boolean,
     onDynamicColorChange: (Boolean) -> Unit,
-    use24Hour: Boolean,
-    onTimeFormatChange: (Boolean) -> Unit
+    widgetTimeFormats: Map<GalleryWidget, Boolean>,
+    onTimeFormatChange: (GalleryWidget, Boolean) -> Unit
 ) {
     var section by remember { mutableStateOf(Section.Gallery) }
     Scaffold(
@@ -300,7 +321,7 @@ private fun WidgetGalleryApp(
     ) { padding ->
         when (section) {
             Section.Gallery -> GalleryScreen(
-                use24Hour = use24Hour,
+                widgetTimeFormats = widgetTimeFormats,
                 alarmTime = previewAlarmTime,
                 isDark = isDark,
                 widgetPreviewDarkThemes = widgetPreviewDarkThemes,
@@ -328,30 +349,31 @@ private fun WidgetGalleryApp(
 
 @Composable
 private fun GalleryScreen(
-    use24Hour: Boolean,
+    widgetTimeFormats: Map<GalleryWidget, Boolean>,
     alarmTime: String?,
     isDark: Boolean,
     widgetPreviewDarkThemes: Map<GalleryWidget, Boolean>,
     onWidgetPreviewThemeChange: (GalleryWidget, Boolean) -> Unit,
-    onAddWidget: (Boolean) -> Unit,
+    onAddWidget: (Boolean, Boolean) -> Unit,
     onAddCalendarWidget: (Boolean) -> Unit,
     onAddDateWeekWidget: (Boolean) -> Unit,
-    onAddClockWidget: (Boolean) -> Unit,
+    onAddClockWidget: (Boolean, Boolean) -> Unit,
     onAddAnalogClockWidget: (Boolean) -> Unit,
     onAddEnglishAnalogClockWidget: (Boolean) -> Unit,
     onAddRomanAnalogClockWidget: (Boolean) -> Unit,
-    onTimeFormatChange: (Boolean) -> Unit,
+    onTimeFormatChange: (GalleryWidget, Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var selectedWidget by remember { mutableStateOf<GalleryWidget?>(null) }
     BackHandler(enabled = selectedWidget != null) { selectedWidget = null }
 
-    val addSelectedWidget: (GalleryWidget, Boolean) -> Unit = { widget, darkTheme ->
+    val addSelectedWidget: (GalleryWidget, Boolean, Boolean) -> Unit =
+        { widget, darkTheme, use24Hour ->
         when (widget) {
-            GalleryWidget.ClockCalendar -> onAddWidget(darkTheme)
+            GalleryWidget.ClockCalendar -> onAddWidget(darkTheme, use24Hour)
             GalleryWidget.Calendar -> onAddCalendarWidget(darkTheme)
             GalleryWidget.DateWeek -> onAddDateWeekWidget(darkTheme)
-            GalleryWidget.Clock -> onAddClockWidget(darkTheme)
+            GalleryWidget.Clock -> onAddClockWidget(darkTheme, use24Hour)
             GalleryWidget.AnalogClock -> onAddAnalogClockWidget(darkTheme)
             GalleryWidget.EnglishClock -> onAddEnglishAnalogClockWidget(darkTheme)
             GalleryWidget.RomanClock -> onAddRomanAnalogClockWidget(darkTheme)
@@ -383,7 +405,7 @@ private fun GalleryScreen(
                     ) {
                         WidgetPreview(
                             widget,
-                            use24Hour,
+                            widgetTimeFormats[widget] ?: false,
                             alarmTime,
                             isDark,
                             compact = true
@@ -395,15 +417,19 @@ private fun GalleryScreen(
     } else {
         WidgetDetailsScreen(
             widget = currentWidget,
-            use24Hour = use24Hour,
+            use24Hour = widgetTimeFormats[currentWidget] ?: false,
             alarmTime = alarmTime,
             isDark = widgetPreviewDarkThemes[currentWidget] ?: false,
             onWidgetThemeChange = { darkTheme ->
                 onWidgetPreviewThemeChange(currentWidget, darkTheme)
             },
-            onTimeFormatChange = onTimeFormatChange,
+            onTimeFormatChange = { use24Hour ->
+                onTimeFormatChange(currentWidget, use24Hour)
+            },
             onBack = { selectedWidget = null },
-            onAdd = { darkTheme -> addSelectedWidget(currentWidget, darkTheme) },
+            onAdd = { darkTheme, use24Hour ->
+                addSelectedWidget(currentWidget, darkTheme, use24Hour)
+            },
             modifier = modifier
         )
     }
@@ -447,7 +473,7 @@ private fun WidgetDetailsScreen(
     onWidgetThemeChange: (Boolean) -> Unit,
     onTimeFormatChange: (Boolean) -> Unit,
     onBack: () -> Unit,
-    onAdd: (Boolean) -> Unit,
+    onAdd: (Boolean, Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var widgetDarkTheme by remember(widget) { mutableStateOf(isDark) }
@@ -521,7 +547,7 @@ private fun WidgetDetailsScreen(
         }
         Spacer(Modifier.weight(1f))
         Button(
-            onClick = { onAdd(widgetDarkTheme) },
+            onClick = { onAdd(widgetDarkTheme, use24Hour) },
             modifier = Modifier.fillMaxWidth().height(56.dp),
             shape = RoundedCornerShape(28.dp)
         ) {

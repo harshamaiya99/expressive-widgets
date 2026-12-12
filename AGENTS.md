@@ -19,8 +19,13 @@
 
 - Keep the `GalleryWidget` preview mapping and provider callback mapping in `MainActivity.kt` aligned when introducing or removing widget types.
 - Store and read appearance by widget instance ID. Do not update every existing widget when the app theme changes.
+- Store clock time format by widget instance ID too; changing the format for a new widget must not update other installed widget instances.
+- Keep pending time-format preferences scoped to the clock widget provider, consume them when the new instance is initialized, and clear per-instance data when a widget is deleted.
 - Keep any pending theme value scoped to its widget provider, consume it when a new instance is initialized, and clear per-instance data when a widget is deleted.
 - Keep app gallery previews consistent with the selected theme and widget layouts.
+- Keep Gallery card previews tied to the app theme, while widget detail previews and installed instances use the widget's own Light/Dark selection.
+- When a request is limited to a widget detail preview, do not change Gallery previews or installed-widget rendering unless explicitly requested.
+- For Compose `AndroidView` previews whose layout resource changes with theme, key the view by the layout resource ID so the view is recreated; ensure preview text/numeral colors also update from the selected widget theme.
 - Pinned-widget success feedback must be tied to the launcher callback; requesting a pin is not itself proof that the user added it.
 - If direct pinning is unsupported, preserve the explicit fallback message guiding the user to the launcher's widget picker.
 - Maintain widget click actions, time-format behavior, calendar date generation, and resize behavior unless the task specifically changes them.

@@ -6,7 +6,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
 import android.provider.AlarmClock
-import android.text.format.DateFormat
 import android.widget.RemoteViews
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -14,7 +13,10 @@ import java.util.Locale
 
 class MiniClockWidgetProvider : AppWidgetProvider() {
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
-        appWidgetIds.forEach { clearWidgetTheme(context, it) }
+        appWidgetIds.forEach {
+            clearWidgetTheme(context, it)
+            clearWidgetTimeFormat(context, it)
+        }
     }
 
     override fun onUpdate(
@@ -24,6 +26,7 @@ class MiniClockWidgetProvider : AppWidgetProvider() {
     ) {
         appWidgetIds.forEach {
             applyPendingWidgetTheme(context, javaClass, it)
+            applyPendingWidgetTimeFormat(context, javaClass, it)
             updateWidget(context, manager, it)
         }
     }
@@ -31,8 +34,7 @@ class MiniClockWidgetProvider : AppWidgetProvider() {
     companion object {
         fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
             val now = Date()
-            val use24Hour = context.getSharedPreferences("gallery_preferences", Context.MODE_PRIVATE)
-                .getBoolean("24_hour_time", DateFormat.is24HourFormat(context))
+            val use24Hour = widgetUses24Hour(context, widgetId)
             val views = RemoteViews(context.packageName, R.layout.widget_mini_clock)
             val colors = widgetColors(context, widgetId)
             views.setInt(R.id.mini_clock_root, "setBackgroundResource", colors.backgroundDrawable)

@@ -10,7 +10,6 @@ import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.view.View
 import android.widget.RemoteViews
-import android.text.format.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -20,6 +19,7 @@ class ClockCalendarWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
         appWidgetIds.forEach { id ->
             applyPendingWidgetTheme(context, javaClass, id)
+            applyPendingWidgetTimeFormat(context, javaClass, id)
             updateWidget(context, manager, id)
         }
     }
@@ -34,7 +34,10 @@ class ClockCalendarWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
-        appWidgetIds.forEach { clearWidgetTheme(context, it) }
+        appWidgetIds.forEach {
+            clearWidgetTheme(context, it)
+            clearWidgetTimeFormat(context, it)
+        }
     }
 
     companion object {
@@ -55,8 +58,7 @@ class ClockCalendarWidgetProvider : AppWidgetProvider() {
             }
             val tallLayout = sizeMode == WidgetSizeMode.FIVE_BY_FOUR
             val colors = widgetColors(context, widgetId)
-            val use24Hour = context.getSharedPreferences("gallery_preferences", Context.MODE_PRIVATE)
-                .getBoolean("24_hour_time", DateFormat.is24HourFormat(context))
+            val use24Hour = widgetUses24Hour(context, widgetId)
             val now = Date()
             val calendar = Calendar.getInstance().apply { time = now }
             val views = RemoteViews(context.packageName, R.layout.widget_clock_calendar)
