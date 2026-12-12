@@ -30,6 +30,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -37,13 +39,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,6 +68,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.expressivewidgets.ui.theme.ExpressiveWidgetsTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -85,7 +91,9 @@ private enum class GalleryWidget(val title: String) {
     Clock("Clock"),
     AnalogClock("Analog Clock"),
     EnglishClock("English Number Clock"),
-    RomanClock("Roman Numeral Clock")
+    RomanClock("Roman Numeral Clock"),
+    CurrentWeather("Current Weather"),
+    SevenDayForecast("7-Day Forecast")
 }
 
 private fun widgetPreviewTimeFormatKey(widget: GalleryWidget) =
@@ -97,6 +105,17 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val configuredWeatherWidgetId = intent
+            .takeIf { it.action == ACTION_CONFIGURE_WEATHER_WIDGET }
+            ?.getIntExtra(
+                AppWidgetManager.EXTRA_APPWIDGET_ID,
+                AppWidgetManager.INVALID_APPWIDGET_ID
+            )
+            ?.takeIf { it != AppWidgetManager.INVALID_APPWIDGET_ID }
+        val configuringForecast = intent.getBooleanExtra("forecast", false)
+        val initialWeatherWidget = configuredWeatherWidgetId?.let {
+            if (configuringForecast) GalleryWidget.SevenDayForecast else GalleryWidget.CurrentWeather
+        }
         val preferences = getSharedPreferences("gallery_preferences", MODE_PRIVATE)
         setContent {
             var isDark by remember { mutableStateOf(preferences.getBoolean("dark_theme", false)) }
@@ -120,6 +139,8 @@ class MainActivity : ComponentActivity() {
             }
             ExpressiveWidgetsTheme(darkTheme = isDark, dynamicColor = dynamicColor) {
                 WidgetGalleryApp(
+                    initialWeatherWidget = initialWeatherWidget,
+                    configuredWeatherWidgetId = configuredWeatherWidgetId,
                     previewAlarmTime = previewAlarmTime,
                     onAddWidget = { darkTheme, use24Hour ->
                         requestWidgetPin(ClockCalendarWidgetProvider::class.java, darkTheme, use24Hour)
@@ -141,6 +162,28 @@ class MainActivity : ComponentActivity() {
                     },
                     onAddRomanAnalogClockWidget = { darkTheme ->
                         requestWidgetPin(RomanAnalogClockWidgetProvider::class.java, darkTheme)
+                    },
+                    onAddCurrentWeatherWidget = { darkTheme, location ->
+                        if (configuredWeatherWidgetId != null && !configuringForecast) {
+                            saveWeatherWidgetLocation(this, configuredWeatherWidgetId, location)
+                            saveWidgetTheme(this, configuredWeatherWidgetId, darkTheme)
+                            updateWeatherWidget(this, configuredWeatherWidgetId, forecast = false)
+                            finish()
+                        } else {
+                            savePendingWeatherLocation(this, CurrentWeatherWidgetProvider::class.java, location)
+                            requestWidgetPin(CurrentWeatherWidgetProvider::class.java, darkTheme)
+                        }
+                    },
+                    onAddSevenDayWeatherWidget = { darkTheme, location ->
+                        if (configuredWeatherWidgetId != null && configuringForecast) {
+                            saveWeatherWidgetLocation(this, configuredWeatherWidgetId, location)
+                            saveWidgetTheme(this, configuredWeatherWidgetId, darkTheme)
+                            updateWeatherWidget(this, configuredWeatherWidgetId, forecast = true)
+                            finish()
+                        } else {
+                            savePendingWeatherLocation(this, SevenDayWeatherWidgetProvider::class.java, location)
+                            requestWidgetPin(SevenDayWeatherWidgetProvider::class.java, darkTheme)
+                        }
                     },
                     isDark = isDark,
                     widgetPreviewDarkThemes = widgetPreviewDarkThemes,
@@ -205,6 +248,8 @@ class MainActivity : ComponentActivity() {
         manager.getAppWidgetIds(romanAnalogClockProvider).forEach { widgetId ->
             updateAnalogClockWidget(this, manager, widgetId, R.layout.widget_analog_clock_roman)
         }
+        refreshWeatherWidgets(this, CurrentWeatherWidgetProvider::class.java, forecast = false)
+        refreshWeatherWidgets(this, SevenDayWeatherWidgetProvider::class.java, forecast = true)
     }
 
     private fun updatePreviewAlarm(use24Hour: Boolean) {
@@ -248,6 +293,8 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun WidgetGalleryApp(
+    initialWeatherWidget: GalleryWidget?,
+    configuredWeatherWidgetId: Int?,
     previewAlarmTime: String?,
     onAddWidget: (Boolean, Boolean) -> Unit,
     onAddCalendarWidget: (Boolean) -> Unit,
@@ -256,6 +303,8 @@ private fun WidgetGalleryApp(
     onAddAnalogClockWidget: (Boolean) -> Unit,
     onAddEnglishAnalogClockWidget: (Boolean) -> Unit,
     onAddRomanAnalogClockWidget: (Boolean) -> Unit,
+    onAddCurrentWeatherWidget: (Boolean, WeatherLocation) -> Unit,
+    onAddSevenDayWeatherWidget: (Boolean, WeatherLocation) -> Unit,
     isDark: Boolean,
     widgetPreviewDarkThemes: Map<GalleryWidget, Boolean>,
     onWidgetPreviewThemeChange: (GalleryWidget, Boolean) -> Unit,
@@ -366,6 +415,8 @@ private fun WidgetGalleryApp(
     ) { padding ->
         when (section) {
             Section.Gallery -> GalleryScreen(
+                initialWidget = initialWeatherWidget,
+                configuredWeatherWidgetId = configuredWeatherWidgetId,
                 widgetTimeFormats = widgetTimeFormats,
                 alarmTime = previewAlarmTime,
                 isDark = isDark,
@@ -378,6 +429,8 @@ private fun WidgetGalleryApp(
                 onAddAnalogClockWidget = onAddAnalogClockWidget,
                 onAddEnglishAnalogClockWidget = onAddEnglishAnalogClockWidget,
                 onAddRomanAnalogClockWidget = onAddRomanAnalogClockWidget,
+                onAddCurrentWeatherWidget = onAddCurrentWeatherWidget,
+                onAddSevenDayWeatherWidget = onAddSevenDayWeatherWidget,
                 onTimeFormatChange = onTimeFormatChange,
                 searchActive = gallerySearchActive,
                 onSearchClose = { gallerySearchActive = false },
@@ -396,6 +449,8 @@ private fun WidgetGalleryApp(
 
 @Composable
 private fun GalleryScreen(
+    initialWidget: GalleryWidget?,
+    configuredWeatherWidgetId: Int?,
     widgetTimeFormats: Map<GalleryWidget, Boolean>,
     alarmTime: String?,
     isDark: Boolean,
@@ -408,12 +463,14 @@ private fun GalleryScreen(
     onAddAnalogClockWidget: (Boolean) -> Unit,
     onAddEnglishAnalogClockWidget: (Boolean) -> Unit,
     onAddRomanAnalogClockWidget: (Boolean) -> Unit,
+    onAddCurrentWeatherWidget: (Boolean, WeatherLocation) -> Unit,
+    onAddSevenDayWeatherWidget: (Boolean, WeatherLocation) -> Unit,
     onTimeFormatChange: (GalleryWidget, Boolean) -> Unit,
     searchActive: Boolean,
     onSearchClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedWidget by remember { mutableStateOf<GalleryWidget?>(null) }
+    var selectedWidget by remember(initialWidget) { mutableStateOf(initialWidget) }
     var searchQuery by remember { mutableStateOf("") }
     val searchFocusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -431,8 +488,8 @@ private fun GalleryScreen(
         if (searchActive) onSearchClose() else selectedWidget = null
     }
 
-    val addSelectedWidget: (GalleryWidget, Boolean, Boolean) -> Unit =
-        { widget, darkTheme, use24Hour ->
+    val addSelectedWidget: (GalleryWidget, Boolean, Boolean, WeatherLocation?) -> Unit =
+        { widget, darkTheme, use24Hour, location ->
         when (widget) {
             GalleryWidget.ClockCalendar -> onAddWidget(darkTheme, use24Hour)
             GalleryWidget.Calendar -> onAddCalendarWidget(darkTheme)
@@ -441,6 +498,12 @@ private fun GalleryScreen(
             GalleryWidget.AnalogClock -> onAddAnalogClockWidget(darkTheme)
             GalleryWidget.EnglishClock -> onAddEnglishAnalogClockWidget(darkTheme)
             GalleryWidget.RomanClock -> onAddRomanAnalogClockWidget(darkTheme)
+            GalleryWidget.CurrentWeather -> location?.let {
+                onAddCurrentWeatherWidget(darkTheme, it)
+            }
+            GalleryWidget.SevenDayForecast -> location?.let {
+                onAddSevenDayWeatherWidget(darkTheme, it)
+            }
         }
     }
 
@@ -551,9 +614,14 @@ private fun GalleryScreen(
                 onTimeFormatChange(currentWidget, use24Hour)
             },
             onBack = { selectedWidget = null },
-            onAdd = { darkTheme, use24Hour ->
-                addSelectedWidget(currentWidget, darkTheme, use24Hour)
+            onAdd = { darkTheme, use24Hour, location ->
+                addSelectedWidget(currentWidget, darkTheme, use24Hour, location)
             },
+            onAddWeather = { darkTheme, location ->
+                addSelectedWidget(currentWidget, darkTheme, false, location)
+            },
+            isConfiguringWeatherWidget = initialWidget != null,
+            configuredWeatherWidgetId = configuredWeatherWidgetId,
             modifier = modifier
         )
     }
@@ -597,85 +665,239 @@ private fun WidgetDetailsScreen(
     onWidgetThemeChange: (Boolean) -> Unit,
     onTimeFormatChange: (Boolean) -> Unit,
     onBack: () -> Unit,
-    onAdd: (Boolean, Boolean) -> Unit,
+    onAdd: (Boolean, Boolean, WeatherLocation?) -> Unit,
+    onAddWeather: (Boolean, WeatherLocation) -> Unit,
+    isConfiguringWeatherWidget: Boolean,
+    configuredWeatherWidgetId: Int?,
     modifier: Modifier = Modifier
 ) {
     var widgetDarkTheme by remember(widget) { mutableStateOf(isDark) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val isForecast = widget == GalleryWidget.SevenDayForecast
+    var selectedLocation by remember(widget, configuredWeatherWidgetId) {
+        mutableStateOf(
+            if (widget == GalleryWidget.CurrentWeather || isForecast) {
+                configuredWeatherWidgetId?.let { getWeatherWidgetLocation(context, it) }
+                    ?: getLastWeatherLocation(context, isForecast)
+            } else {
+                null
+            }
+        )
+    }
     Column(
-        modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+        modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_arrow_back),
-                    contentDescription = "Back"
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_arrow_back),
+                        contentDescription = "Back"
+                    )
+                }
+                Text(
+                    widget.title,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.SemiBold
                 )
             }
+            Box(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .padding(16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                WidgetPreview(widget, use24Hour, alarmTime, widgetDarkTheme, compact = false)
+            }
+            if (widget == GalleryWidget.CurrentWeather || widget == GalleryWidget.SevenDayForecast) {
+                WeatherCityPicker(
+                    selectedLocation = selectedLocation,
+                    onLocationSelected = {
+                        selectedLocation = it
+                        saveLastWeatherLocation(context, isForecast, it)
+                    }
+                )
+            }
+            if (widget == GalleryWidget.ClockCalendar || widget == GalleryWidget.Clock) {
+                Text(
+                    "Time format",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FilterChip(
+                        selected = !use24Hour,
+                        onClick = { onTimeFormatChange(false) },
+                        label = { Text("12-hour") }
+                    )
+                    FilterChip(
+                        selected = use24Hour,
+                        onClick = { onTimeFormatChange(true) },
+                        label = { Text("24-hour") }
+                    )
+                }
+            }
             Text(
-                widget.title,
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-        Box(
-            Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .padding(16.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            WidgetPreview(widget, use24Hour, alarmTime, widgetDarkTheme, compact = false)
-        }
-        if (widget == GalleryWidget.ClockCalendar || widget == GalleryWidget.Clock) {
-            Text(
-                "Time format",
+                "Widget theme",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 FilterChip(
-                    selected = !use24Hour,
-                    onClick = { onTimeFormatChange(false) },
-                    label = { Text("12-hour") }
+                    selected = !widgetDarkTheme,
+                    onClick = {
+                        widgetDarkTheme = false
+                        onWidgetThemeChange(false)
+                    },
+                    label = { Text("Light") }
                 )
                 FilterChip(
-                    selected = use24Hour,
-                    onClick = { onTimeFormatChange(true) },
-                    label = { Text("24-hour") }
+                    selected = widgetDarkTheme,
+                    onClick = {
+                        widgetDarkTheme = true
+                        onWidgetThemeChange(true)
+                    },
+                    label = { Text("Dark") }
                 )
             }
         }
-        Text(
-            "Widget theme",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            FilterChip(
-                selected = !widgetDarkTheme,
-                onClick = {
-                    widgetDarkTheme = false
-                    onWidgetThemeChange(false)
-                },
-                label = { Text("Light") }
-            )
-            FilterChip(
-                selected = widgetDarkTheme,
-                onClick = {
-                    widgetDarkTheme = true
-                    onWidgetThemeChange(true)
-                },
-                label = { Text("Dark") }
-            )
-        }
-        Spacer(Modifier.weight(1f))
         Button(
-            onClick = { onAdd(widgetDarkTheme, use24Hour) },
-            modifier = Modifier.fillMaxWidth().height(56.dp),
+            enabled = widget != GalleryWidget.CurrentWeather &&
+                widget != GalleryWidget.SevenDayForecast || selectedLocation != null,
+            onClick = {
+                if (widget == GalleryWidget.CurrentWeather || widget == GalleryWidget.SevenDayForecast) {
+                    selectedLocation?.let { onAddWeather(widgetDarkTheme, it) }
+                } else {
+                    onAdd(widgetDarkTheme, use24Hour, null)
+                }
+            },
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(56.dp),
             shape = RoundedCornerShape(28.dp)
         ) {
-            Text(stringResource(R.string.add_widget))
+            Text(
+                stringResource(
+                    if (isConfiguringWeatherWidget) R.string.weather_save_location
+                    else R.string.add_widget
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun WeatherCityPicker(
+    selectedLocation: WeatherLocation?,
+    onLocationSelected: (WeatherLocation) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    var places by remember { mutableStateOf<List<WeatherPlace>>(emptyList()) }
+    var isSearching by remember { mutableStateOf(false) }
+    var searchFailed by remember { mutableStateOf(false) }
+    var hasSearched by remember { mutableStateOf(false) }
+
+    LaunchedEffect(query) {
+        val searchQuery = query.trim()
+        places = emptyList()
+        searchFailed = false
+        hasSearched = false
+        isSearching = false
+        if (searchQuery.length < 2) {
+            return@LaunchedEffect
+        }
+
+        delay(350)
+        isSearching = true
+        hasSearched = true
+        try {
+            places = withContext(Dispatchers.IO) { OpenMeteo.searchPlaces(searchQuery) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            searchFailed = true
+        } finally {
+            isSearching = false
+        }
+    }
+
+    Text(
+        stringResource(R.string.weather_city_prompt),
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold
+    )
+    OutlinedTextField(
+        value = query,
+        onValueChange = { query = it },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        shape = RoundedCornerShape(24.dp),
+        leadingIcon = {
+            Icon(
+                painter = painterResource(R.drawable.ic_search),
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
+            )
+        },
+        label = { Text(stringResource(R.string.weather_city_search_hint)) }
+    )
+    if (isSearching) {
+        Text(
+            stringResource(R.string.weather_searching),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium
+        )
+    }
+    if (searchFailed) {
+        Text(
+            stringResource(R.string.weather_search_failed),
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall
+        )
+    } else if (hasSearched && places.isEmpty() && !isSearching) {
+        Text(
+            stringResource(R.string.weather_no_cities),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall
+        )
+    }
+    places.forEach { place ->
+        Surface(
+            modifier = Modifier.fillMaxWidth().clickable(
+                role = Role.Button,
+                onClick = {
+                    onLocationSelected(WeatherLocation(place.label, place.latitude, place.longitude))
+                    places = emptyList()
+                }
+            ),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow
+        ) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(place.name, style = MaterialTheme.typography.bodyLarge)
+                if (place.country.isNotBlank()) {
+                    Text(
+                        place.country,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        }
+    }
+    selectedLocation?.let {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer
+        ) {
+            Text(
+                stringResource(R.string.weather_selected_city, it.name),
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+            )
         }
     }
 }
@@ -722,6 +944,95 @@ private fun WidgetPreview(
             compact,
             isDark
         )
+        GalleryWidget.CurrentWeather -> WeatherPreview(isDark, forecast = false, compact)
+        GalleryWidget.SevenDayForecast -> WeatherPreview(isDark, forecast = true, compact)
+    }
+}
+
+@Composable
+private fun WeatherPreview(isDark: Boolean, forecast: Boolean, compact: Boolean) {
+    val colors = widgetColorsForTheme(isDark)
+    Column(
+        if (forecast && !compact) {
+            Modifier.fillMaxWidth().aspectRatio(300f / 150f)
+        } else {
+            Modifier.size(
+                width = when {
+                    compact && forecast -> 132.dp
+                    forecast -> 300.dp
+                    compact -> 132.dp
+                    else -> 220.dp
+                },
+                height = if (forecast && !compact) 150.dp else if (compact) 132.dp else 220.dp
+            )
+        }
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(colors.background))
+            .padding(if (compact) 10.dp else 14.dp),
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            "Helsinki",
+            color = Color(colors.foreground),
+            fontSize = if (compact) 12.sp else 14.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("☀", color = Color(colors.foreground), fontSize = if (compact) 23.sp else 26.sp)
+            Text(
+                "18°C",
+                color = Color(colors.foreground),
+                fontSize = if (compact) 26.sp else 30.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Text("Clear sky", color = Color(colors.accent), fontSize = if (compact) 11.sp else 12.sp)
+        if (forecast) {
+            if (compact) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    listOf(
+                        "M" to "20°", "T" to "19°", "W" to "17°", "T" to "18°",
+                        "F" to "20°", "S" to "22°", "S" to "21°"
+                    )
+                        .forEach { (day, temperature) ->
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(day, color = Color(colors.secondary), fontSize = 10.sp)
+                                Text(
+                                    temperature,
+                                    color = Color(colors.foreground),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    listOf(
+                        "Today" to "20° / 12°", "Tue" to "19° / 11°", "Wed" to "17° / 10°",
+                        "Thu" to "18° / 11°", "Fri" to "20° / 12°", "Sat" to "22° / 14°",
+                        "Sun" to "21° / 13°"
+                    )
+                        .forEach { (day, temperature) ->
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(day, color = Color(colors.secondary), fontSize = 10.sp)
+                                Text(
+                                    temperature,
+                                    color = Color(colors.foreground),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                }
+            }
+        }
     }
 }
 

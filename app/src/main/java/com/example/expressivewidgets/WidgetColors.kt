@@ -76,6 +76,13 @@ internal fun clearWidgetTheme(context: Context, widgetId: Int) {
         .apply()
 }
 
+internal fun saveWidgetTheme(context: Context, widgetId: Int, darkTheme: Boolean) {
+    context.getSharedPreferences("gallery_preferences", Context.MODE_PRIVATE)
+        .edit()
+        .putBoolean(widgetThemePreferenceKey(widgetId), darkTheme)
+        .apply()
+}
+
 private fun widgetThemePreferenceKey(widgetId: Int) = "widget_theme_$widgetId"
 
 private fun pendingWidgetThemeKey(provider: Class<*>) =

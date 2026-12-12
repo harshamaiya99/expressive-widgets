@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <queries>
         <intent>
             <action android:name="android.intent.action.SHOW_ALARMS" />
@@ -125,6 +127,28 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/analog_clock_roman_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".CurrentWeatherWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_current_weather_description">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/current_weather_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".SevenDayWeatherWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_three_day_weather_description">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/three_day_weather_widget_info" />
         </receiver>
     </application>
 
