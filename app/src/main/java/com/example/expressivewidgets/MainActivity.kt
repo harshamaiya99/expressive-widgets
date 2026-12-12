@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -88,6 +89,13 @@ class MainActivity : ComponentActivity() {
         val preferences = getSharedPreferences("gallery_preferences", MODE_PRIVATE)
         setContent {
             var isDark by remember { mutableStateOf(preferences.getBoolean("dark_theme", false)) }
+            var widgetPreviewDarkThemes by remember {
+                mutableStateOf(
+                    GalleryWidget.entries.associateWith { widget ->
+                        preferences.getBoolean("widget_preview_theme_${widget.name}", false)
+                    }
+                )
+            }
             var dynamicColor by remember { mutableStateOf(preferences.getBoolean("dynamic_color", true)) }
             var use24Hour by remember { mutableStateOf(preferences.getBoolean("24_hour_time", false)) }
             ExpressiveWidgetsTheme(darkTheme = isDark, dynamicColor = dynamicColor) {
@@ -115,6 +123,13 @@ class MainActivity : ComponentActivity() {
                         requestWidgetPin(RomanAnalogClockWidgetProvider::class.java, darkTheme)
                     },
                     isDark = isDark,
+                    widgetPreviewDarkThemes = widgetPreviewDarkThemes,
+                    onWidgetPreviewThemeChange = { widget, darkTheme ->
+                        widgetPreviewDarkThemes = widgetPreviewDarkThemes + (widget to darkTheme)
+                        preferences.edit()
+                            .putBoolean("widget_preview_theme_${widget.name}", darkTheme)
+                            .apply()
+                    },
                     onDarkChange = {
                         isDark = it
                         preferences.edit().putBoolean("dark_theme", it).apply()
@@ -213,6 +228,8 @@ private fun WidgetGalleryApp(
     onAddEnglishAnalogClockWidget: (Boolean) -> Unit,
     onAddRomanAnalogClockWidget: (Boolean) -> Unit,
     isDark: Boolean,
+    widgetPreviewDarkThemes: Map<GalleryWidget, Boolean>,
+    onWidgetPreviewThemeChange: (GalleryWidget, Boolean) -> Unit,
     onDarkChange: (Boolean) -> Unit,
     dynamicColor: Boolean,
     onDynamicColorChange: (Boolean) -> Unit,
@@ -286,6 +303,8 @@ private fun WidgetGalleryApp(
                 use24Hour = use24Hour,
                 alarmTime = previewAlarmTime,
                 isDark = isDark,
+                widgetPreviewDarkThemes = widgetPreviewDarkThemes,
+                onWidgetPreviewThemeChange = onWidgetPreviewThemeChange,
                 onAddWidget = onAddWidget,
                 onAddCalendarWidget = onAddCalendarWidget,
                 onAddDateWeekWidget = onAddDateWeekWidget,
@@ -312,6 +331,8 @@ private fun GalleryScreen(
     use24Hour: Boolean,
     alarmTime: String?,
     isDark: Boolean,
+    widgetPreviewDarkThemes: Map<GalleryWidget, Boolean>,
+    onWidgetPreviewThemeChange: (GalleryWidget, Boolean) -> Unit,
     onAddWidget: (Boolean) -> Unit,
     onAddCalendarWidget: (Boolean) -> Unit,
     onAddDateWeekWidget: (Boolean) -> Unit,
@@ -376,7 +397,10 @@ private fun GalleryScreen(
             widget = currentWidget,
             use24Hour = use24Hour,
             alarmTime = alarmTime,
-            isDark = isDark,
+            isDark = widgetPreviewDarkThemes[currentWidget] ?: false,
+            onWidgetThemeChange = { darkTheme ->
+                onWidgetPreviewThemeChange(currentWidget, darkTheme)
+            },
             onTimeFormatChange = onTimeFormatChange,
             onBack = { selectedWidget = null },
             onAdd = { darkTheme -> addSelectedWidget(currentWidget, darkTheme) },
@@ -420,6 +444,7 @@ private fun WidgetDetailsScreen(
     use24Hour: Boolean,
     alarmTime: String?,
     isDark: Boolean,
+    onWidgetThemeChange: (Boolean) -> Unit,
     onTimeFormatChange: (Boolean) -> Unit,
     onBack: () -> Unit,
     onAdd: (Boolean) -> Unit,
@@ -479,12 +504,18 @@ private fun WidgetDetailsScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             FilterChip(
                 selected = !widgetDarkTheme,
-                onClick = { widgetDarkTheme = false },
+                onClick = {
+                    widgetDarkTheme = false
+                    onWidgetThemeChange(false)
+                },
                 label = { Text("Light") }
             )
             FilterChip(
                 selected = widgetDarkTheme,
-                onClick = { widgetDarkTheme = true },
+                onClick = {
+                    widgetDarkTheme = true
+                    onWidgetThemeChange(true)
+                },
                 label = { Text("Dark") }
             )
         }
@@ -645,30 +676,32 @@ private fun AnalogClockPreview(
         if (compact) Modifier.fillMaxWidth() else Modifier.size(size),
         contentAlignment = Alignment.Center
     ) {
-        AndroidView(
-            modifier = Modifier.size(size),
-            factory = { context ->
-                android.view.LayoutInflater.from(context).inflate(layoutId, null, false)
-            },
-            update = { root ->
-                if (layoutId != R.layout.widget_analog_clock &&
-                    layoutId != R.layout.widget_analog_clock_light
-                ) {
-                    val foreground = widgetColorsForTheme(isDark).foreground
-                    listOf(
-                        R.id.analog_number_1, R.id.analog_number_2, R.id.analog_number_3,
-                        R.id.analog_number_4, R.id.analog_number_5, R.id.analog_number_6,
-                        R.id.analog_number_7, R.id.analog_number_8, R.id.analog_number_9,
-                        R.id.analog_number_10, R.id.analog_number_11, R.id.analog_number_12
-                    ).forEach { id ->
-                        root.findViewById<android.widget.TextView>(id).apply {
-                            setTextColor(foreground)
-                            if (!compact) visibility = android.view.View.GONE
+        key(layoutId) {
+            AndroidView(
+                modifier = Modifier.size(size),
+                factory = { context ->
+                    android.view.LayoutInflater.from(context).inflate(layoutId, null, false)
+                },
+                update = { root ->
+                    if (layoutId != R.layout.widget_analog_clock &&
+                        layoutId != R.layout.widget_analog_clock_light
+                    ) {
+                        val foreground = widgetColorsForTheme(isDark).foreground
+                        listOf(
+                            R.id.analog_number_1, R.id.analog_number_2, R.id.analog_number_3,
+                            R.id.analog_number_4, R.id.analog_number_5, R.id.analog_number_6,
+                            R.id.analog_number_7, R.id.analog_number_8, R.id.analog_number_9,
+                            R.id.analog_number_10, R.id.analog_number_11, R.id.analog_number_12
+                        ).forEach { id ->
+                            root.findViewById<android.widget.TextView>(id).apply {
+                                setTextColor(foreground)
+                                if (!compact) visibility = android.view.View.GONE
+                            }
                         }
                     }
                 }
-            }
-        )
+            )
+        }
         if (!compact && numeralLabels.isNotEmpty()) {
             val colors = widgetColorsForTheme(isDark)
             val numeralRadius = maxWidth * 0.33f

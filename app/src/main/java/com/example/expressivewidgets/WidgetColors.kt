@@ -64,7 +64,7 @@ internal fun widgetColors(context: Context, widgetId: Int): WidgetColors {
     val preferences = context.getSharedPreferences("gallery_preferences", Context.MODE_PRIVATE)
     val useDarkTheme = preferences.getBoolean(
         widgetThemePreferenceKey(widgetId),
-        preferences.getBoolean("dark_theme", false)
+        false
     )
     return widgetColorsForTheme(useDarkTheme)
 }
