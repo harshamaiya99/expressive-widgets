@@ -13,6 +13,10 @@
     <string name="widget_analog_clock_roman_description">2×2 analog clock with Roman numerals</string>
     <string name="widget_current_weather_description">Current weather for a selected city</string>
     <string name="widget_three_day_weather_description">Current conditions and a 7-day forecast</string>
+    <string name="widget_hourly_weather_description">Scrollable hourly weather forecast for the next 24 hours</string>
+    <string name="weather_next_24_hours">Next 24 hours</string>
+    <string name="weather_hourly_empty">Hourly forecast unavailable</string>
+    <string name="weather_now">Now</string>
     <string name="weather_city_prompt">Choose a city</string>
     <string name="weather_city_search_hint">Search city</string>
     <string name="weather_searching">Searching…</string>

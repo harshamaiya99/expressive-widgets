@@ -93,7 +93,8 @@ private enum class GalleryWidget(val title: String) {
     EnglishClock("English Number Clock"),
     RomanClock("Roman Numeral Clock"),
     CurrentWeather("Current Weather"),
-    SevenDayForecast("7-Day Forecast")
+    SevenDayForecast("7-Day Forecast"),
+    HourlyForecast("Hourly Forecast")
 }
 
 private fun widgetPreviewTimeFormatKey(widget: GalleryWidget) =
@@ -113,8 +114,13 @@ class MainActivity : ComponentActivity() {
             )
             ?.takeIf { it != AppWidgetManager.INVALID_APPWIDGET_ID }
         val configuringForecast = intent.getBooleanExtra("forecast", false)
+        val configuringHourly = intent.getBooleanExtra("hourly", false)
         val initialWeatherWidget = configuredWeatherWidgetId?.let {
-            if (configuringForecast) GalleryWidget.SevenDayForecast else GalleryWidget.CurrentWeather
+            when {
+                configuringHourly -> GalleryWidget.HourlyForecast
+                configuringForecast -> GalleryWidget.SevenDayForecast
+                else -> GalleryWidget.CurrentWeather
+            }
         }
         val preferences = getSharedPreferences("gallery_preferences", MODE_PRIVATE)
         setContent {
@@ -164,7 +170,10 @@ class MainActivity : ComponentActivity() {
                         requestWidgetPin(RomanAnalogClockWidgetProvider::class.java, darkTheme)
                     },
                     onAddCurrentWeatherWidget = { darkTheme, location ->
-                        if (configuredWeatherWidgetId != null && !configuringForecast) {
+                        if (configuredWeatherWidgetId != null &&
+                            !configuringForecast &&
+                            !configuringHourly
+                        ) {
                             saveWeatherWidgetLocation(this, configuredWeatherWidgetId, location)
                             saveWidgetTheme(this, configuredWeatherWidgetId, darkTheme)
                             updateWeatherWidget(this, configuredWeatherWidgetId, forecast = false)
@@ -175,7 +184,10 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onAddSevenDayWeatherWidget = { darkTheme, location ->
-                        if (configuredWeatherWidgetId != null && configuringForecast) {
+                        if (configuredWeatherWidgetId != null &&
+                            configuringForecast &&
+                            !configuringHourly
+                        ) {
                             saveWeatherWidgetLocation(this, configuredWeatherWidgetId, location)
                             saveWidgetTheme(this, configuredWeatherWidgetId, darkTheme)
                             updateWeatherWidget(this, configuredWeatherWidgetId, forecast = true)
@@ -183,6 +195,17 @@ class MainActivity : ComponentActivity() {
                         } else {
                             savePendingWeatherLocation(this, SevenDayWeatherWidgetProvider::class.java, location)
                             requestWidgetPin(SevenDayWeatherWidgetProvider::class.java, darkTheme)
+                        }
+                    },
+                    onAddHourlyWeatherWidget = { darkTheme, location ->
+                        if (configuredWeatherWidgetId != null && configuringHourly) {
+                            saveWeatherWidgetLocation(this, configuredWeatherWidgetId, location)
+                            saveWidgetTheme(this, configuredWeatherWidgetId, darkTheme)
+                            updateHourlyWeatherWidget(this, configuredWeatherWidgetId)
+                            finish()
+                        } else {
+                            savePendingWeatherLocation(this, HourlyWeatherWidgetProvider::class.java, location)
+                            requestWidgetPin(HourlyWeatherWidgetProvider::class.java, darkTheme)
                         }
                     },
                     isDark = isDark,
@@ -250,6 +273,9 @@ class MainActivity : ComponentActivity() {
         }
         refreshWeatherWidgets(this, CurrentWeatherWidgetProvider::class.java, forecast = false)
         refreshWeatherWidgets(this, SevenDayWeatherWidgetProvider::class.java, forecast = true)
+        refreshWeatherWidgets(
+            this, HourlyWeatherWidgetProvider::class.java, forecast = false, hourly = true
+        )
     }
 
     private fun updatePreviewAlarm(use24Hour: Boolean) {
@@ -305,6 +331,7 @@ private fun WidgetGalleryApp(
     onAddRomanAnalogClockWidget: (Boolean) -> Unit,
     onAddCurrentWeatherWidget: (Boolean, WeatherLocation) -> Unit,
     onAddSevenDayWeatherWidget: (Boolean, WeatherLocation) -> Unit,
+    onAddHourlyWeatherWidget: (Boolean, WeatherLocation) -> Unit,
     isDark: Boolean,
     widgetPreviewDarkThemes: Map<GalleryWidget, Boolean>,
     onWidgetPreviewThemeChange: (GalleryWidget, Boolean) -> Unit,
@@ -431,6 +458,7 @@ private fun WidgetGalleryApp(
                 onAddRomanAnalogClockWidget = onAddRomanAnalogClockWidget,
                 onAddCurrentWeatherWidget = onAddCurrentWeatherWidget,
                 onAddSevenDayWeatherWidget = onAddSevenDayWeatherWidget,
+                onAddHourlyWeatherWidget = onAddHourlyWeatherWidget,
                 onTimeFormatChange = onTimeFormatChange,
                 searchActive = gallerySearchActive,
                 onSearchClose = { gallerySearchActive = false },
@@ -465,6 +493,7 @@ private fun GalleryScreen(
     onAddRomanAnalogClockWidget: (Boolean) -> Unit,
     onAddCurrentWeatherWidget: (Boolean, WeatherLocation) -> Unit,
     onAddSevenDayWeatherWidget: (Boolean, WeatherLocation) -> Unit,
+    onAddHourlyWeatherWidget: (Boolean, WeatherLocation) -> Unit,
     onTimeFormatChange: (GalleryWidget, Boolean) -> Unit,
     searchActive: Boolean,
     onSearchClose: () -> Unit,
@@ -503,6 +532,9 @@ private fun GalleryScreen(
             }
             GalleryWidget.SevenDayForecast -> location?.let {
                 onAddSevenDayWeatherWidget(darkTheme, it)
+            }
+            GalleryWidget.HourlyForecast -> location?.let {
+                onAddHourlyWeatherWidget(darkTheme, it)
             }
         }
     }
@@ -674,11 +706,12 @@ private fun WidgetDetailsScreen(
     var widgetDarkTheme by remember(widget) { mutableStateOf(isDark) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val isForecast = widget == GalleryWidget.SevenDayForecast
+    val isHourly = widget == GalleryWidget.HourlyForecast
     var selectedLocation by remember(widget, configuredWeatherWidgetId) {
         mutableStateOf(
-            if (widget == GalleryWidget.CurrentWeather || isForecast) {
+            if (widget == GalleryWidget.CurrentWeather || isForecast || isHourly) {
                 configuredWeatherWidgetId?.let { getWeatherWidgetLocation(context, it) }
-                    ?: getLastWeatherLocation(context, isForecast)
+                    ?: getLastWeatherLocation(context, isForecast, isHourly)
             } else {
                 null
             }
@@ -713,12 +746,15 @@ private fun WidgetDetailsScreen(
             ) {
                 WidgetPreview(widget, use24Hour, alarmTime, widgetDarkTheme, compact = false)
             }
-            if (widget == GalleryWidget.CurrentWeather || widget == GalleryWidget.SevenDayForecast) {
+            if (widget == GalleryWidget.CurrentWeather ||
+                widget == GalleryWidget.SevenDayForecast ||
+                widget == GalleryWidget.HourlyForecast
+            ) {
                 WeatherCityPicker(
                     selectedLocation = selectedLocation,
                     onLocationSelected = {
                         selectedLocation = it
-                        saveLastWeatherLocation(context, isForecast, it)
+                        saveLastWeatherLocation(context, isForecast, isHourly, it)
                     }
                 )
             }
@@ -767,9 +803,13 @@ private fun WidgetDetailsScreen(
         }
         Button(
             enabled = widget != GalleryWidget.CurrentWeather &&
-                widget != GalleryWidget.SevenDayForecast || selectedLocation != null,
+                widget != GalleryWidget.SevenDayForecast &&
+                widget != GalleryWidget.HourlyForecast || selectedLocation != null,
             onClick = {
-                if (widget == GalleryWidget.CurrentWeather || widget == GalleryWidget.SevenDayForecast) {
+                if (widget == GalleryWidget.CurrentWeather ||
+                    widget == GalleryWidget.SevenDayForecast ||
+                    widget == GalleryWidget.HourlyForecast
+                ) {
                     selectedLocation?.let { onAddWeather(widgetDarkTheme, it) }
                 } else {
                     onAdd(widgetDarkTheme, use24Hour, null)
@@ -946,6 +986,74 @@ private fun WidgetPreview(
         )
         GalleryWidget.CurrentWeather -> WeatherPreview(isDark, forecast = false, compact)
         GalleryWidget.SevenDayForecast -> WeatherPreview(isDark, forecast = true, compact)
+        GalleryWidget.HourlyForecast -> HourlyWeatherPreview(isDark, compact)
+    }
+}
+
+@Composable
+private fun HourlyWeatherPreview(isDark: Boolean, compact: Boolean) {
+    val colors = widgetColorsForTheme(isDark)
+    Column(
+        Modifier
+            .size(width = if (compact) 132.dp else 300.dp, height = if (compact) 66.dp else 110.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(colors.background))
+            .padding(horizontal = if (compact) 6.dp else 10.dp, vertical = 6.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "Helsinki",
+                color = Color(colors.foreground),
+                fontSize = if (compact) 10.sp else 14.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+            Text(
+                "Next 24 hours",
+                color = Color(colors.secondary),
+                fontSize = if (compact) 8.sp else 11.sp
+            )
+        }
+        Spacer(Modifier.height(2.dp))
+        val hourlyItems = listOf(
+            "Now" to ("☀" to "23°"),
+            "11 AM" to ("⛅" to "24°"),
+            "12 PM" to ("☀" to "26°"),
+            "1 PM" to ("🌤" to "27°"),
+            "2 PM" to ("☁" to "25°"),
+            "3 PM" to ("🌦" to "24°")
+        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            hourlyItems.take(if (compact) 3 else 6).forEach { (time, weather) ->
+                Column(
+                    Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        time,
+                        color = Color(colors.secondary),
+                        fontSize = if (compact) 7.sp else 10.sp,
+                        maxLines = 1
+                    )
+                    Text(
+                        weather.first,
+                        color = Color(colors.foreground),
+                        fontSize = if (compact) 12.sp else 18.sp
+                    )
+                    Text(
+                        weather.second,
+                        color = Color(colors.foreground),
+                        fontSize = if (compact) 9.sp else 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
     }
 }
 

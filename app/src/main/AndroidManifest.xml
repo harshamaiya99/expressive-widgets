@@ -150,6 +150,19 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/three_day_weather_widget_info" />
         </receiver>
+        <receiver
+            android:name=".HourlyWeatherWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_hourly_weather_description">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.expressivewidgets.HOURLY_PREVIOUS" />
+                <action android:name="com.example.expressivewidgets.HOURLY_NEXT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/hourly_weather_widget_info" />
+        </receiver>
     </application>
 
 </manifest>

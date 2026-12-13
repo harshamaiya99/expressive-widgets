@@ -7,6 +7,9 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import android.widget.RemoteViews
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URLEncoder
@@ -17,6 +20,9 @@ import kotlin.math.roundToInt
 
 internal const val ACTION_CONFIGURE_WEATHER_WIDGET =
     "com.example.expressivewidgets.CONFIGURE_WEATHER_WIDGET"
+private const val ACTION_HOURLY_PREVIOUS = "com.example.expressivewidgets.HOURLY_PREVIOUS"
+private const val ACTION_HOURLY_NEXT = "com.example.expressivewidgets.HOURLY_NEXT"
+private const val ACTION_HOURLY_WIDGET_NOOP = "com.example.expressivewidgets.HOURLY_WIDGET_NOOP"
 
 internal data class WeatherLocation(
     val name: String,
@@ -37,8 +43,11 @@ internal data class WeatherSnapshot(
     val temperature: Int,
     val code: Int,
     val highs: List<Int>,
-    val lows: List<Int>
+    val lows: List<Int>,
+    val hourly: List<HourlyForecast>
 )
+
+internal data class HourlyForecast(val time: String, val temperature: Int, val code: Int)
 
 internal data class WeatherCondition(val descriptionRes: Int, val symbol: String)
 
@@ -60,11 +69,17 @@ internal object OpenMeteo {
         }
     }
 
-    fun fetchWeather(location: WeatherLocation): WeatherSnapshot {
+    fun fetchWeather(location: WeatherLocation, includeHourly: Boolean = false): WeatherSnapshot {
+        val hourlyFields = if (includeHourly) {
+            "&hourly=temperature_2m,weather_code&forecast_hours=24"
+        } else {
+            ""
+        }
         val json = getJson(
             "https://api.open-meteo.com/v1/forecast" +
                 "?latitude=${location.latitude}&longitude=${location.longitude}" +
                 "&current=temperature_2m,weather_code" +
+                hourlyFields +
                 "&daily=temperature_2m_max,temperature_2m_min" +
                 "&temperature_unit=celsius&timezone=auto&forecast_days=7"
         )
@@ -72,11 +87,28 @@ internal object OpenMeteo {
         val daily = json.getJSONObject("daily")
         val highs = daily.getJSONArray("temperature_2m_max")
         val lows = daily.getJSONArray("temperature_2m_min")
+        val hourlyForecast = if (includeHourly) {
+            val hourly = json.getJSONObject("hourly")
+            val hourlyTimes = hourly.getJSONArray("time")
+            val hourlyTemperatures = hourly.getJSONArray("temperature_2m")
+            val hourlyCodes = hourly.getJSONArray("weather_code")
+            (0 until minOf(24, hourlyTimes.length(), hourlyTemperatures.length(), hourlyCodes.length()))
+                .map { index ->
+                    HourlyForecast(
+                        time = hourlyTimes.getString(index),
+                        temperature = hourlyTemperatures.getDouble(index).roundToInt(),
+                        code = hourlyCodes.getInt(index)
+                    )
+                }
+        } else {
+            emptyList()
+        }
         return WeatherSnapshot(
             temperature = current.getDouble("temperature_2m").roundToInt(),
             code = current.getInt("weather_code"),
             highs = (0 until highs.length()).map { highs.getDouble(it).roundToInt() },
-            lows = (0 until lows.length()).map { lows.getDouble(it).roundToInt() }
+            lows = (0 until lows.length()).map { lows.getDouble(it).roundToInt() },
+            hourly = hourlyForecast
         )
     }
 
@@ -140,8 +172,20 @@ internal fun getWeatherWidgetLocation(context: Context, widgetId: Int): WeatherL
 }
 
 internal fun getLastWeatherLocation(context: Context, forecast: Boolean): WeatherLocation? {
+    return getLastWeatherLocation(context, forecast, hourly = false)
+}
+
+internal fun getLastWeatherLocation(
+    context: Context,
+    forecast: Boolean,
+    hourly: Boolean
+): WeatherLocation? {
     val preferences = context.getSharedPreferences("weather_widgets", Context.MODE_PRIVATE)
-    val key = if (forecast) "last_forecast_location" else "last_current_location"
+    val key = when {
+        hourly -> "last_hourly_location"
+        forecast -> "last_forecast_location"
+        else -> "last_current_location"
+    }
     val name = preferences.getString("$key-name", null) ?: return null
     val latitude = preferences.getString("$key-latitude", null)?.toDoubleOrNull() ?: return null
     val longitude = preferences.getString("$key-longitude", null)?.toDoubleOrNull() ?: return null
@@ -153,7 +197,20 @@ internal fun saveLastWeatherLocation(
     forecast: Boolean,
     location: WeatherLocation
 ) {
-    val key = if (forecast) "last_forecast_location" else "last_current_location"
+    saveLastWeatherLocation(context, forecast, hourly = false, location)
+}
+
+internal fun saveLastWeatherLocation(
+    context: Context,
+    forecast: Boolean,
+    hourly: Boolean,
+    location: WeatherLocation
+) {
+    val key = when {
+        hourly -> "last_hourly_location"
+        forecast -> "last_forecast_location"
+        else -> "last_current_location"
+    }
     context.getSharedPreferences("weather_widgets", Context.MODE_PRIVATE).edit()
         .putString("$key-name", location.name)
         .putString("$key-latitude", location.latitude.toString())
@@ -189,6 +246,7 @@ private val weatherExecutor = Executors.newCachedThreadPool()
 abstract class WeatherWidgetProvider : AppWidgetProvider() {
     protected abstract fun layoutId(): Int
     protected abstract fun isForecast(): Boolean
+    protected open fun isHourly() = false
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         appWidgetIds.forEach { clearWeatherWidget(context, it) }
@@ -204,8 +262,10 @@ abstract class WeatherWidgetProvider : AppWidgetProvider() {
         appWidgetIds.forEach { widgetId ->
             applyPendingWidgetTheme(context, javaClass, widgetId)
             applyPendingWeatherLocation(context, javaClass, widgetId)
-            renderWeatherWidget(context, manager, widgetId, layoutId(), isForecast())
-            refreshWeatherWidget(context, manager, widgetId, layoutId(), isForecast(), onComplete)
+            renderWeatherWidget(context, manager, widgetId, layoutId(), isForecast(), isHourly())
+            refreshWeatherWidget(
+                context, manager, widgetId, layoutId(), isForecast(), isHourly(), onComplete
+            )
         }
     }
 
@@ -221,15 +281,63 @@ class SevenDayWeatherWidgetProvider : WeatherWidgetProvider() {
     override fun isForecast() = true
 }
 
-internal fun refreshWeatherWidgets(context: Context, provider: Class<*>, forecast: Boolean) {
+class HourlyWeatherWidgetProvider : WeatherWidgetProvider() {
+    override fun layoutId() = R.layout.widget_hourly_weather
+    override fun isForecast() = false
+    override fun isHourly() = true
+
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == ACTION_HOURLY_WIDGET_NOOP) return
+        if (intent.action == ACTION_HOURLY_PREVIOUS || intent.action == ACTION_HOURLY_NEXT) {
+            val widgetId = intent.getIntExtra(
+                AppWidgetManager.EXTRA_APPWIDGET_ID,
+                AppWidgetManager.INVALID_APPWIDGET_ID
+            )
+            if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                val preferences = context.getSharedPreferences(
+                    "weather_widgets",
+                    Context.MODE_PRIVATE
+                )
+                val items = readHourlyForecast(preferences, widgetId)
+                val pageCount = maxOf(1, (items.size + HOURLY_ITEMS_PER_PAGE - 1) / HOURLY_ITEMS_PER_PAGE)
+                val currentPage = preferences.getInt("weather_hourly_page_$widgetId", 0)
+                val direction = if (intent.action == ACTION_HOURLY_NEXT) 1 else -1
+                val nextPage = (currentPage + direction + pageCount) % pageCount
+                preferences.edit().putInt("weather_hourly_page_$widgetId", nextPage).apply()
+                renderWeatherWidget(
+                    context,
+                    AppWidgetManager.getInstance(context),
+                    widgetId,
+                    R.layout.widget_hourly_weather,
+                    forecast = false,
+                    hourly = true
+                )
+            }
+            return
+        }
+        super.onReceive(context, intent)
+    }
+}
+
+internal fun refreshWeatherWidgets(
+    context: Context,
+    provider: Class<*>,
+    forecast: Boolean,
+    hourly: Boolean = false
+) {
     val manager = AppWidgetManager.getInstance(context)
     manager.getAppWidgetIds(android.content.ComponentName(context, provider)).forEach { widgetId ->
         refreshWeatherWidget(
             context,
             manager,
             widgetId,
-            if (forecast) R.layout.widget_three_day_weather else R.layout.widget_current_weather,
+            when {
+                hourly -> R.layout.widget_hourly_weather
+                forecast -> R.layout.widget_three_day_weather
+                else -> R.layout.widget_current_weather
+            },
             forecast,
+            hourly,
             onComplete = {}
         )
     }
@@ -254,12 +362,22 @@ internal fun updateWeatherWidget(context: Context, widgetId: Int, forecast: Bool
     refreshWeatherWidget(context, manager, widgetId, layoutId, forecast, onComplete = {})
 }
 
+internal fun updateHourlyWeatherWidget(context: Context, widgetId: Int) {
+    val manager = AppWidgetManager.getInstance(context)
+    val layoutId = R.layout.widget_hourly_weather
+    renderWeatherWidget(context, manager, widgetId, layoutId, forecast = false, hourly = true)
+    refreshWeatherWidget(
+        context, manager, widgetId, layoutId, forecast = false, hourly = true, onComplete = {}
+    )
+}
+
 private fun refreshWeatherWidget(
     context: Context,
     manager: AppWidgetManager,
     widgetId: Int,
     layoutId: Int,
     forecast: Boolean,
+    hourly: Boolean = false,
     onComplete: () -> Unit
 ) {
     val preferences = context.getSharedPreferences("weather_widgets", Context.MODE_PRIVATE)
@@ -272,17 +390,29 @@ private fun refreshWeatherWidget(
     }
     weatherExecutor.execute {
         try {
-            val snapshot = OpenMeteo.fetchWeather(WeatherLocation(name, latitude, longitude))
+            val snapshot = OpenMeteo.fetchWeather(
+                WeatherLocation(name, latitude, longitude),
+                includeHourly = hourly
+            )
             preferences.edit()
                 .putInt("weather_temperature_$widgetId", snapshot.temperature)
                 .putInt("weather_code_$widgetId", snapshot.code)
                 .putString("weather_highs_$widgetId", snapshot.highs.joinToString(","))
                 .putString("weather_lows_$widgetId", snapshot.lows.joinToString(","))
+                .putString("weather_hourly_times_$widgetId", snapshot.hourly.joinToString(",") { it.time })
+                .putString(
+                    "weather_hourly_temperatures_$widgetId",
+                    snapshot.hourly.joinToString(",") { it.temperature.toString() }
+                )
+                .putString(
+                    "weather_hourly_codes_$widgetId",
+                    snapshot.hourly.joinToString(",") { it.code.toString() }
+                )
                 .apply()
-            renderWeatherWidget(context, manager, widgetId, layoutId, forecast)
+            renderWeatherWidget(context, manager, widgetId, layoutId, forecast, hourly)
         } catch (error: Exception) {
             Log.w("WeatherWidgets", "Unable to refresh weather for widget $widgetId", error)
-            renderWeatherWidget(context, manager, widgetId, layoutId, forecast)
+            renderWeatherWidget(context, manager, widgetId, layoutId, forecast, hourly)
         } finally {
             onComplete()
         }
@@ -294,14 +424,98 @@ private fun renderWeatherWidget(
     manager: AppWidgetManager,
     widgetId: Int,
     layoutId: Int,
-    forecast: Boolean
+    forecast: Boolean,
+    hourly: Boolean = false
 ) {
     val preferences = context.getSharedPreferences("weather_widgets", Context.MODE_PRIVATE)
     val location = preferences.getString("weather_location_$widgetId", null)
     val colors = widgetColors(context, widgetId)
     val views = RemoteViews(context.packageName, layoutId)
-    val rootId = if (forecast) R.id.weather_forecast_root else R.id.weather_current_root
+    val rootId = when {
+        hourly -> R.id.hourly_weather_root
+        forecast -> R.id.weather_forecast_root
+        else -> R.id.weather_current_root
+    }
     views.setInt(rootId, "setBackgroundResource", colors.backgroundDrawable)
+    if (hourly) {
+        views.setTextColor(R.id.hourly_weather_location, colors.foreground)
+        views.setTextColor(R.id.hourly_weather_heading, colors.secondary)
+        views.setTextViewText(
+            R.id.hourly_weather_location,
+            location ?: context.getString(R.string.weather_choose_city)
+        )
+        views.setTextViewText(
+            R.id.hourly_weather_heading,
+            context.getString(R.string.weather_next_24_hours)
+        )
+        val hourlyItems = readHourlyForecast(preferences, widgetId)
+        val pageCount = maxOf(
+            1,
+            (hourlyItems.size + HOURLY_ITEMS_PER_PAGE - 1) / HOURLY_ITEMS_PER_PAGE
+        )
+        val currentPage = preferences.getInt("weather_hourly_page_$widgetId", 0)
+            .coerceIn(0, pageCount - 1)
+        preferences.edit().putInt("weather_hourly_page_$widgetId", currentPage).apply()
+        val firstItemIndex = currentPage * HOURLY_ITEMS_PER_PAGE
+        views.setViewVisibility(
+            R.id.hourly_forecast_items,
+            if (hourlyItems.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+        )
+        views.setViewVisibility(
+            R.id.hourly_forecast_previous,
+            if (hourlyItems.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+        )
+        views.setViewVisibility(
+            R.id.hourly_forecast_next,
+            if (hourlyItems.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+        )
+        views.setViewVisibility(
+            R.id.hourly_weather_empty,
+            if (hourlyItems.isEmpty()) android.view.View.VISIBLE else android.view.View.GONE
+        )
+        for (slot in 0 until HOURLY_ITEMS_PER_PAGE) {
+            val itemIndex = firstItemIndex + slot
+            val timeId = hourlyPageTimeIds[slot]
+            val iconId = hourlyPageIconIds[slot]
+            val temperatureId = hourlyPageTemperatureIds[slot]
+            views.setTextColor(timeId, colors.secondary)
+            views.setTextColor(iconId, colors.foreground)
+            views.setTextColor(temperatureId, colors.foreground)
+            val item = hourlyItems.getOrNull(itemIndex)
+            if (item == null) {
+                views.setTextViewText(timeId, "")
+                views.setTextViewText(iconId, "")
+                views.setTextViewText(temperatureId, "")
+            } else {
+                views.setTextViewText(
+                    timeId,
+                    if (itemIndex == 0) context.getString(R.string.weather_now)
+                    else LocalDateTime.parse(item.time).format(
+                        DateTimeFormatter.ofPattern("h a", Locale.getDefault())
+                    )
+                )
+                views.setTextViewText(iconId, weatherCondition(item.code).symbol)
+                views.setTextViewText(
+                    temperatureId,
+                    context.getString(R.string.weather_temperature_celsius, item.temperature)
+                )
+            }
+        }
+        views.setOnClickPendingIntent(
+            R.id.hourly_forecast_previous,
+            hourlyPagePendingIntent(context, widgetId, ACTION_HOURLY_PREVIOUS, widgetId * 2)
+        )
+        views.setOnClickPendingIntent(
+            R.id.hourly_forecast_next,
+            hourlyPagePendingIntent(context, widgetId, ACTION_HOURLY_NEXT, widgetId * 2 + 1)
+        )
+        views.setOnClickPendingIntent(
+            rootId,
+            hourlyPagePendingIntent(context, widgetId, ACTION_HOURLY_WIDGET_NOOP, widgetId * 2 + 2)
+        )
+        manager.updateAppWidget(widgetId, views)
+        return
+    }
     views.setTextColor(R.id.weather_location, colors.foreground)
     views.setTextColor(R.id.weather_temperature, colors.foreground)
     views.setTextColor(R.id.weather_icon, colors.foreground)
@@ -372,6 +586,40 @@ private fun renderWeatherWidget(
     manager.updateAppWidget(widgetId, views)
 }
 
+private fun hourlyPagePendingIntent(
+    context: Context,
+    widgetId: Int,
+    action: String,
+    requestCode: Int
+): PendingIntent {
+    val intent = Intent(context, HourlyWeatherWidgetProvider::class.java)
+        .setAction(action)
+        .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+    return PendingIntent.getBroadcast(
+        context,
+        requestCode,
+        intent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+}
+
+private const val HOURLY_ITEMS_PER_PAGE = 6
+private val hourlyPageTimeIds = intArrayOf(
+    R.id.hourly_page_time_1, R.id.hourly_page_time_2,
+    R.id.hourly_page_time_3, R.id.hourly_page_time_4,
+    R.id.hourly_page_time_5, R.id.hourly_page_time_6
+)
+private val hourlyPageIconIds = intArrayOf(
+    R.id.hourly_page_icon_1, R.id.hourly_page_icon_2,
+    R.id.hourly_page_icon_3, R.id.hourly_page_icon_4,
+    R.id.hourly_page_icon_5, R.id.hourly_page_icon_6
+)
+private val hourlyPageTemperatureIds = intArrayOf(
+    R.id.hourly_page_temp_1, R.id.hourly_page_temp_2,
+    R.id.hourly_page_temp_3, R.id.hourly_page_temp_4,
+    R.id.hourly_page_temp_5, R.id.hourly_page_temp_6
+)
+
 private val weatherDayLabelIds = intArrayOf(
     R.id.weather_day_1,
     R.id.weather_day_2,
@@ -399,6 +647,21 @@ private fun dayName(daysFromNow: Int): String {
     return java.text.SimpleDateFormat("EEE", java.util.Locale.getDefault()).format(calendar.time)
 }
 
+private fun readHourlyForecast(
+    preferences: android.content.SharedPreferences,
+    widgetId: Int
+): List<HourlyForecast> {
+    val times = preferences.getString("weather_hourly_times_$widgetId", "")
+        .orEmpty().split(",")
+    val temperatures = preferences.getString("weather_hourly_temperatures_$widgetId", "")
+        .orEmpty().split(",").mapNotNull(String::toIntOrNull)
+    val codes = preferences.getString("weather_hourly_codes_$widgetId", "")
+        .orEmpty().split(",").mapNotNull(String::toIntOrNull)
+    return (0 until minOf(24, times.size, temperatures.size, codes.size)).map { index ->
+        HourlyForecast(times[index], temperatures[index], codes[index])
+    }
+}
+
 private fun clearWeatherWidget(context: Context, widgetId: Int) {
     context.getSharedPreferences("weather_widgets", Context.MODE_PRIVATE).edit()
         .remove("weather_location_$widgetId")
@@ -408,6 +671,10 @@ private fun clearWeatherWidget(context: Context, widgetId: Int) {
         .remove("weather_code_$widgetId")
         .remove("weather_highs_$widgetId")
         .remove("weather_lows_$widgetId")
+        .remove("weather_hourly_times_$widgetId")
+        .remove("weather_hourly_temperatures_$widgetId")
+        .remove("weather_hourly_codes_$widgetId")
+        .remove("weather_hourly_page_$widgetId")
         .apply()
     clearWidgetTheme(context, widgetId)
 }
