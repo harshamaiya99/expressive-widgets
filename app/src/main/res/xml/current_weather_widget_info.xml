@@ -8,7 +8,7 @@
     android:minResizeWidth="110dp"
     android:minWidth="110dp"
     android:previewLayout="@layout/widget_current_weather"
-    android:resizeMode="horizontal|vertical"
+    android:resizeMode="none"
     android:targetCellHeight="2"
     android:targetCellWidth="2"
     android:updatePeriodMillis="1800000"

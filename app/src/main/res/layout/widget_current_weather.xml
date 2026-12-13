@@ -4,25 +4,28 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_background"
-    android:gravity="center_vertical"
+    android:gravity="center"
     android:orientation="vertical"
-    android:padding="9dp">
+    android:padding="8dp">
 
     <TextView
         android:id="@+id/weather_location"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginBottom="6dp"
         android:fontFamily="@font/google_sans"
+        android:gravity="center"
         android:singleLine="true"
         android:text="Choose a city"
         android:textColor="#F7F5FF"
-        android:textSize="12sp"
+        android:textSize="13sp"
         android:textStyle="bold" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
+        android:layout_marginBottom="2dp"
+        android:gravity="center"
         android:orientation="horizontal">
 
         <TextView
@@ -33,19 +36,19 @@
             android:includeFontPadding="false"
             android:text="☀"
             android:textColor="#F7F5FF"
-            android:textSize="23sp" />
+            android:textSize="24sp" />
 
         <TextView
             android:id="@+id/weather_temperature"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="4dp"
+            android:layout_marginStart="2dp"
             android:fontFamily="@font/google_sans"
             android:includeFontPadding="false"
             android:singleLine="true"
             android:text="18°C"
             android:textColor="#F7F5FF"
-            android:textSize="26sp"
+            android:textSize="34sp"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -54,7 +57,8 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:fontFamily="@font/google_sans"
+        android:gravity="center"
         android:text="Clear sky"
         android:textColor="#B8A7FF"
-        android:textSize="11sp" />
+        android:textSize="12sp" />
 </LinearLayout>

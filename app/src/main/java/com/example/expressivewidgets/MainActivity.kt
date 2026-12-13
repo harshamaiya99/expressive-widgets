@@ -969,24 +969,62 @@ private fun WeatherPreview(isDark: Boolean, forecast: Boolean, compact: Boolean)
             .clip(RoundedCornerShape(18.dp))
             .background(Color(colors.background))
             .padding(if (compact) 10.dp else 14.dp),
+        horizontalAlignment = if (forecast) Alignment.Start else Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Text(
-            "Helsinki",
-            color = Color(colors.foreground),
-            fontSize = if (compact) 12.sp else 14.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("☀", color = Color(colors.foreground), fontSize = if (compact) 23.sp else 26.sp)
+        if (forecast) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Helsinki",
+                    color = Color(colors.foreground),
+                    fontSize = if (compact) 12.sp else 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Column(horizontalAlignment = Alignment.End) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("☀", color = Color(colors.foreground), fontSize = if (compact) 23.sp else 26.sp)
+                        Text(
+                            "18°C",
+                            color = Color(colors.foreground),
+                            fontSize = if (compact) 26.sp else 30.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        "Clear sky",
+                        color = Color(colors.accent),
+                        fontSize = if (compact) 11.sp else 12.sp
+                    )
+                }
+            }
+        } else {
             Text(
-                "18°C",
+                "Helsinki",
                 color = Color(colors.foreground),
-                fontSize = if (compact) 26.sp else 30.sp,
+                fontSize = if (compact) 13.sp else 16.sp,
                 fontWeight = FontWeight.Bold
             )
+            Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("☀", color = Color(colors.foreground), fontSize = if (compact) 24.sp else 30.sp)
+                Text(
+                    "18°C",
+                    color = Color(colors.foreground),
+                    fontSize = if (compact) 34.sp else 42.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(Modifier.height(if (compact) 2.dp else 4.dp))
+            Text(
+                "Clear sky",
+                color = Color(colors.accent),
+                fontSize = if (compact) 12.sp else 14.sp
+            )
         }
-        Text("Clear sky", color = Color(colors.accent), fontSize = if (compact) 11.sp else 12.sp)
         if (forecast) {
             if (compact) {
                 Row(
