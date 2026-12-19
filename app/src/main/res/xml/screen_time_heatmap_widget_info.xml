@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/widget_screen_time_heatmap_description"
+    android:initialKeyguardLayout="@layout/widget_screen_time_heatmap"
+    android:initialLayout="@layout/widget_screen_time_heatmap"
+    android:minHeight="55dp"
+    android:minResizeHeight="55dp"
+    android:minResizeWidth="250dp"
+    android:minWidth="250dp"
+    android:previewLayout="@layout/widget_screen_time_heatmap"
+    android:resizeMode="horizontal"
+    android:targetCellHeight="1"
+    android:targetCellWidth="4"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen" />

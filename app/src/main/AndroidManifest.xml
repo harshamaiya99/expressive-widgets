@@ -3,6 +3,9 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
 
     <queries>
         <intent>
@@ -48,6 +51,11 @@
         </activity>
         <activity
             android:name=".WidgetAddedActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity
+            android:name=".ScreenTimeAccessActivity"
             android:excludeFromRecents="true"
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
@@ -195,6 +203,28 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/air_quality_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".ScreenTimeWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_screen_time_description">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/screen_time_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".ScreenTimeHeatmapWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_screen_time_heatmap_description">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/screen_time_heatmap_widget_info" />
         </receiver>
     </application>
 

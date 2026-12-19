@@ -102,7 +102,9 @@ private enum class GalleryWidget(val title: String) {
     HourlyForecast("Hourly Forecast"),
     SunUv("Sun & UV"),
     SunTimes("Sunrise & Sunset"),
-    AirQuality("Air Quality")
+    AirQuality("Air Quality"),
+    ScreenTime("Screen Time"),
+    ScreenTimeHeatmap("Weekly Screen Time")
 }
 
 private fun widgetPreviewTimeFormatKey(widget: GalleryWidget) =
@@ -179,6 +181,12 @@ class MainActivity : ComponentActivity() {
                     },
                     onAddRomanAnalogClockWidget = { darkTheme ->
                         requestWidgetPin(RomanAnalogClockWidgetProvider::class.java, darkTheme)
+                    },
+                    onAddScreenTimeWidget = { darkTheme ->
+                        requestWidgetPin(ScreenTimeWidgetProvider::class.java, darkTheme)
+                    },
+                    onAddScreenTimeHeatmapWidget = { darkTheme ->
+                        requestWidgetPin(ScreenTimeHeatmapWidgetProvider::class.java, darkTheme)
                     },
                     onAddCurrentWeatherWidget = { darkTheme, location ->
                         if (configuredWeatherWidgetId != null &&
@@ -326,6 +334,8 @@ class MainActivity : ComponentActivity() {
         refreshSunUvWidgets(this)
         refreshSunTimesWidgets(this)
         refreshAirQualityWidgets(this)
+        ScreenTimeWidgetProvider.updateAll(this)
+        ScreenTimeHeatmapWidgetProvider.updateAll(this)
     }
 
     private fun updatePreviewAlarm(use24Hour: Boolean) {
@@ -379,6 +389,8 @@ private fun WidgetGalleryApp(
     onAddAnalogClockWidget: (Boolean) -> Unit,
     onAddEnglishAnalogClockWidget: (Boolean) -> Unit,
     onAddRomanAnalogClockWidget: (Boolean) -> Unit,
+    onAddScreenTimeWidget: (Boolean) -> Unit,
+    onAddScreenTimeHeatmapWidget: (Boolean) -> Unit,
     onAddCurrentWeatherWidget: (Boolean, WeatherLocation?) -> Unit,
     onAddSevenDayWeatherWidget: (Boolean, WeatherLocation?) -> Unit,
     onAddHourlyWeatherWidget: (Boolean, WeatherLocation?) -> Unit,
@@ -509,6 +521,8 @@ private fun WidgetGalleryApp(
                 onAddAnalogClockWidget = onAddAnalogClockWidget,
                 onAddEnglishAnalogClockWidget = onAddEnglishAnalogClockWidget,
                 onAddRomanAnalogClockWidget = onAddRomanAnalogClockWidget,
+                onAddScreenTimeWidget = onAddScreenTimeWidget,
+                onAddScreenTimeHeatmapWidget = onAddScreenTimeHeatmapWidget,
                 onAddCurrentWeatherWidget = onAddCurrentWeatherWidget,
                 onAddSevenDayWeatherWidget = onAddSevenDayWeatherWidget,
                 onAddHourlyWeatherWidget = onAddHourlyWeatherWidget,
@@ -548,6 +562,8 @@ private fun GalleryScreen(
     onAddAnalogClockWidget: (Boolean) -> Unit,
     onAddEnglishAnalogClockWidget: (Boolean) -> Unit,
     onAddRomanAnalogClockWidget: (Boolean) -> Unit,
+    onAddScreenTimeWidget: (Boolean) -> Unit,
+    onAddScreenTimeHeatmapWidget: (Boolean) -> Unit,
     onAddCurrentWeatherWidget: (Boolean, WeatherLocation?) -> Unit,
     onAddSevenDayWeatherWidget: (Boolean, WeatherLocation?) -> Unit,
     onAddHourlyWeatherWidget: (Boolean, WeatherLocation?) -> Unit,
@@ -586,6 +602,8 @@ private fun GalleryScreen(
             GalleryWidget.AnalogClock -> onAddAnalogClockWidget(darkTheme)
             GalleryWidget.EnglishClock -> onAddEnglishAnalogClockWidget(darkTheme)
             GalleryWidget.RomanClock -> onAddRomanAnalogClockWidget(darkTheme)
+            GalleryWidget.ScreenTime -> onAddScreenTimeWidget(darkTheme)
+            GalleryWidget.ScreenTimeHeatmap -> onAddScreenTimeHeatmapWidget(darkTheme)
             GalleryWidget.CurrentWeather -> onAddCurrentWeatherWidget(darkTheme, location)
             GalleryWidget.SevenDayForecast -> onAddSevenDayWeatherWidget(darkTheme, location)
             GalleryWidget.HourlyForecast -> onAddHourlyWeatherWidget(darkTheme, location)
@@ -1027,8 +1045,81 @@ private fun WidgetPreview(
         GalleryWidget.CurrentWeather -> WeatherPreview(isDark, forecast = false, compact)
         GalleryWidget.SevenDayForecast -> WeatherPreview(isDark, forecast = true, compact)
         GalleryWidget.HourlyForecast -> HourlyWeatherPreview(isDark, compact)
+        GalleryWidget.ScreenTime -> ScreenTimePreview(isDark, compact)
+        GalleryWidget.ScreenTimeHeatmap -> ScreenTimeHeatmapPreview(isDark, compact)
         GalleryWidget.SunUv, GalleryWidget.SunTimes, GalleryWidget.AirQuality ->
             AuxiliaryWeatherPreview(widget, isDark, compact)
+    }
+}
+
+@Composable
+private fun ScreenTimePreview(isDark: Boolean, compact: Boolean) {
+    val layoutId = R.layout.widget_screen_time
+    val colors = widgetColorsForTheme(isDark)
+    key(layoutId) {
+        AndroidView(
+            factory = { viewContext ->
+                LayoutInflater.from(viewContext).inflate(layoutId, null, false)
+            },
+            modifier = Modifier.size(if (compact) 132.dp else 220.dp),
+            update = { view ->
+                view.setBackgroundResource(colors.backgroundDrawable)
+                view.findViewById<TextView>(R.id.screen_time_title)
+                    .setTextColor(colors.accent)
+                view.findViewById<TextView>(R.id.screen_time_value).apply {
+                    text = "2h 18m"
+                    setTextColor(colors.foreground)
+                }
+                view.findViewById<TextView>(R.id.screen_time_period).apply {
+                    text = view.context.getString(R.string.screen_time_today_label)
+                    setTextColor(colors.secondary)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ScreenTimeHeatmapPreview(isDark: Boolean, compact: Boolean) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val layoutId = R.layout.widget_screen_time_heatmap
+    val colors = widgetColorsForTheme(isDark)
+    val today = java.time.LocalDate.now()
+    val sampleUsage = lastSevenDays(today).mapIndexed { index, date ->
+        DailyScreenTime(date, ((index * 71 + 53) % 540).toLong() * 60_000L)
+    }
+    val bitmap = createWeeklyScreenTimeHeatmapBitmap(
+        context,
+        sampleUsage,
+        colors,
+        today,
+        chartWidthDp = if (compact) 116f else 234f
+    )
+    val sampleTotal = formatScreenTimeDuration(
+        context,
+        sampleUsage.sumOf { it.durationMillis }
+    )
+    key(layoutId) {
+        AndroidView(
+            factory = { viewContext ->
+                LayoutInflater.from(viewContext).inflate(layoutId, null, false)
+            },
+            modifier = Modifier.size(
+                width = if (compact) 132.dp else 250.dp,
+                height = 55.dp
+            ),
+            update = { view ->
+                view.setBackgroundResource(colors.backgroundDrawable)
+                view.findViewById<TextView>(R.id.screen_time_weekly_title)
+                    .setTextColor(colors.accent)
+                view.findViewById<TextView>(R.id.screen_time_weekly_total).apply {
+                    text = sampleTotal
+                    setTextColor(colors.secondary)
+                }
+                view.findViewById<android.widget.ImageView>(R.id.screen_time_weekly_grid)
+                    .setImageBitmap(bitmap)
+            }
+        )
     }
 }
 
