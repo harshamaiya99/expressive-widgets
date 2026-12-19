@@ -214,75 +214,42 @@ internal fun weatherCondition(code: Int): WeatherCondition = when (code) {
 internal fun savePendingWeatherLocation(
     context: Context,
     provider: Class<*>,
-    location: WeatherLocation
+    location: WeatherLocation?
 ) {
     val key = "pending_weather_location_${provider.name}"
-    context.getSharedPreferences("weather_widgets", Context.MODE_PRIVATE).edit()
-        .putString("$key-name", location.name)
-        .putString("$key-latitude", location.latitude.toString())
-        .putString("$key-longitude", location.longitude.toString())
-        .putLong("$key-time", System.currentTimeMillis())
-        .apply()
+    val editor = context.getSharedPreferences("weather_widgets", Context.MODE_PRIVATE).edit()
+    if (location == null) {
+        editor.remove("$key-name")
+            .remove("$key-latitude")
+            .remove("$key-longitude")
+            .remove("$key-time")
+    } else {
+        editor.putString("$key-name", location.name)
+            .putString("$key-latitude", location.latitude.toString())
+            .putString("$key-longitude", location.longitude.toString())
+            .putLong("$key-time", System.currentTimeMillis())
+    }
+    editor.apply()
 }
 
-internal fun getWeatherWidgetLocation(context: Context, widgetId: Int): WeatherLocation? {
+internal fun getDefaultWeatherLocation(context: Context): WeatherLocation? {
     val preferences = context.getSharedPreferences("weather_widgets", Context.MODE_PRIVATE)
-    val name = preferences.getString("weather_location_$widgetId", null) ?: return null
-    val latitude = preferences.getString("weather_latitude_$widgetId", null)?.toDoubleOrNull()
+    val name = preferences.getString("default_weather_location_name", null) ?: return null
+    val latitude = preferences.getString("default_weather_location_latitude", null)?.toDoubleOrNull()
         ?: return null
-    val longitude = preferences.getString("weather_longitude_$widgetId", null)?.toDoubleOrNull()
+    val longitude = preferences.getString("default_weather_location_longitude", null)?.toDoubleOrNull()
         ?: return null
     return WeatherLocation(name, latitude, longitude)
 }
 
-internal fun getLastWeatherLocation(context: Context, forecast: Boolean): WeatherLocation? {
-    return getLastWeatherLocation(context, forecast, hourly = false)
-}
+private fun getEffectiveWeatherWidgetLocation(context: Context): WeatherLocation? =
+    getDefaultWeatherLocation(context)
 
-internal fun getLastWeatherLocation(
-    context: Context,
-    forecast: Boolean,
-    hourly: Boolean,
-    locationType: String? = null
-): WeatherLocation? {
-    val preferences = context.getSharedPreferences("weather_widgets", Context.MODE_PRIVATE)
-    val key = when {
-        locationType != null -> "last_${locationType}_location"
-        hourly -> "last_hourly_location"
-        forecast -> "last_forecast_location"
-        else -> "last_current_location"
-    }
-    val name = preferences.getString("$key-name", null) ?: return null
-    val latitude = preferences.getString("$key-latitude", null)?.toDoubleOrNull() ?: return null
-    val longitude = preferences.getString("$key-longitude", null)?.toDoubleOrNull() ?: return null
-    return WeatherLocation(name, latitude, longitude)
-}
-
-internal fun saveLastWeatherLocation(
-    context: Context,
-    forecast: Boolean,
-    location: WeatherLocation
-) {
-    saveLastWeatherLocation(context, forecast, hourly = false, location)
-}
-
-internal fun saveLastWeatherLocation(
-    context: Context,
-    forecast: Boolean,
-    hourly: Boolean,
-    location: WeatherLocation,
-    locationType: String? = null
-) {
-    val key = when {
-        locationType != null -> "last_${locationType}_location"
-        hourly -> "last_hourly_location"
-        forecast -> "last_forecast_location"
-        else -> "last_current_location"
-    }
+internal fun saveDefaultWeatherLocation(context: Context, location: WeatherLocation) {
     context.getSharedPreferences("weather_widgets", Context.MODE_PRIVATE).edit()
-        .putString("$key-name", location.name)
-        .putString("$key-latitude", location.latitude.toString())
-        .putString("$key-longitude", location.longitude.toString())
+        .putString("default_weather_location_name", location.name)
+        .putString("default_weather_location_latitude", location.latitude.toString())
+        .putString("default_weather_location_longitude", location.longitude.toString())
         .apply()
 }
 
@@ -545,17 +512,14 @@ private fun refreshAuxiliaryWeatherWidget(
     onComplete: () -> Unit
 ) {
     val preferences = context.getSharedPreferences("weather_widgets", Context.MODE_PRIVATE)
-    val name = preferences.getString("weather_location_$widgetId", null)
-    val latitude = preferences.getString("weather_latitude_$widgetId", null)?.toDoubleOrNull()
-    val longitude = preferences.getString("weather_longitude_$widgetId", null)?.toDoubleOrNull()
-    if (name == null || latitude == null || longitude == null) {
+    val location = getEffectiveWeatherWidgetLocation(context)
+    if (location == null) {
         renderAuxiliaryWeatherWidget(context, manager, widgetId, kind, layoutId)
         onComplete()
         return
     }
     weatherExecutor.execute {
         try {
-            val location = WeatherLocation(name, latitude, longitude)
             when (kind) {
                 AuxiliaryWeatherKind.SUN_UV -> {
                     val snapshot = OpenMeteo.fetchSunUv(location)
@@ -618,7 +582,7 @@ private fun renderAuxiliaryWeatherWidget(
             )
             views.setTextViewText(
                 R.id.sun_uv_location,
-                preferences.getString("weather_location_$widgetId", null)
+                getEffectiveWeatherWidgetLocation(context)?.name
                     ?: context.getString(R.string.weather_choose_city)
             )
             if (preferences.contains("sun_uv_index_$widgetId")) {
@@ -641,7 +605,7 @@ private fun renderAuxiliaryWeatherWidget(
             views.setTextColor(R.id.sun_times_sunset, colors.foreground)
             views.setTextViewText(
                 R.id.sun_times_location,
-                preferences.getString("weather_location_$widgetId", null)
+                getEffectiveWeatherWidgetLocation(context)?.name
                     ?: context.getString(R.string.weather_choose_city)
             )
             if (preferences.contains("sun_times_sunrise_$widgetId") &&
@@ -698,7 +662,7 @@ private fun renderAuxiliaryWeatherWidget(
             views.setTextColor(R.id.air_quality_pm25, colors.foreground)
             views.setTextViewText(
                 R.id.air_quality_location,
-                preferences.getString("weather_location_$widgetId", null)
+                getEffectiveWeatherWidgetLocation(context)?.name
                     ?: context.getString(R.string.weather_choose_city)
             )
             if (preferences.contains("air_quality_aqi_$widgetId")) {
@@ -857,13 +821,19 @@ internal fun refreshWeatherWidgets(
 internal fun saveWeatherWidgetLocation(
     context: Context,
     widgetId: Int,
-    location: WeatherLocation
+    location: WeatherLocation?
 ) {
-    context.getSharedPreferences("weather_widgets", Context.MODE_PRIVATE).edit()
-        .putString("weather_location_$widgetId", location.name)
-        .putString("weather_latitude_$widgetId", location.latitude.toString())
-        .putString("weather_longitude_$widgetId", location.longitude.toString())
-        .apply()
+    val editor = context.getSharedPreferences("weather_widgets", Context.MODE_PRIVATE).edit()
+    if (location == null) {
+        editor.remove("weather_location_$widgetId")
+            .remove("weather_latitude_$widgetId")
+            .remove("weather_longitude_$widgetId")
+    } else {
+        editor.putString("weather_location_$widgetId", location.name)
+            .putString("weather_latitude_$widgetId", location.latitude.toString())
+            .putString("weather_longitude_$widgetId", location.longitude.toString())
+    }
+    editor.apply()
 }
 
 internal fun updateWeatherWidget(context: Context, widgetId: Int, forecast: Boolean) {
@@ -892,17 +862,15 @@ private fun refreshWeatherWidget(
     onComplete: () -> Unit
 ) {
     val preferences = context.getSharedPreferences("weather_widgets", Context.MODE_PRIVATE)
-    val name = preferences.getString("weather_location_$widgetId", null)
-    val latitude = preferences.getString("weather_latitude_$widgetId", null)?.toDoubleOrNull()
-    val longitude = preferences.getString("weather_longitude_$widgetId", null)?.toDoubleOrNull()
-    if (name == null || latitude == null || longitude == null) {
+    val location = getEffectiveWeatherWidgetLocation(context)
+    if (location == null) {
         onComplete()
         return
     }
     weatherExecutor.execute {
         try {
             val snapshot = OpenMeteo.fetchWeather(
-                WeatherLocation(name, latitude, longitude),
+                location,
                 includeHourly = hourly
             )
             preferences.edit()
@@ -939,7 +907,7 @@ private fun renderWeatherWidget(
     hourly: Boolean = false
 ) {
     val preferences = context.getSharedPreferences("weather_widgets", Context.MODE_PRIVATE)
-    val location = preferences.getString("weather_location_$widgetId", null)
+    val location = getEffectiveWeatherWidgetLocation(context)?.name
     val colors = widgetColors(context, widgetId)
     val views = RemoteViews(context.packageName, layoutId)
     val rootId = when {

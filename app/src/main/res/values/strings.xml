@@ -47,6 +47,9 @@
     <string name="weather_choose_city">Choose a city</string>
     <string name="weather_widget_choose_city">Tap to choose a city</string>
     <string name="weather_save_location">Save location</string>
+    <string name="weather_default_location_title">Weather location</string>
+    <string name="weather_default_location_description">This location is used by all weather widgets.</string>
+    <string name="weather_location_not_set">Not set</string>
     <string name="widget_data_unavailable">Data unavailable</string>
     <string name="sun_uv_title">UV INDEX</string>
     <string name="sunrise_icon_description">Sunrise</string>
