@@ -5,9 +5,17 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.util.Log
 import android.widget.RemoteViews
 import java.time.LocalDateTime
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import org.json.JSONObject
@@ -16,6 +24,8 @@ import java.net.URLEncoder
 import java.net.URL
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.PI
+import kotlin.math.sin
 import kotlin.math.roundToInt
 
 internal const val ACTION_CONFIGURE_WEATHER_WIDGET =
@@ -48,6 +58,20 @@ internal data class WeatherSnapshot(
 )
 
 internal data class HourlyForecast(val time: String, val temperature: Int, val code: Int)
+
+internal data class SunUvSnapshot(val uvIndex: Double)
+
+internal data class SunTimesSnapshot(
+    val sunrise: String,
+    val sunset: String,
+    val sunriseEpochMillis: Long,
+    val sunsetEpochMillis: Long
+)
+
+internal data class AirQualitySnapshot(
+    val aqi: Int,
+    val pm25: Double
+)
 
 internal data class WeatherCondition(val descriptionRes: Int, val symbol: String)
 
@@ -109,6 +133,46 @@ internal object OpenMeteo {
             highs = (0 until highs.length()).map { highs.getDouble(it).roundToInt() },
             lows = (0 until lows.length()).map { lows.getDouble(it).roundToInt() },
             hourly = hourlyForecast
+        )
+    }
+
+    fun fetchSunUv(location: WeatherLocation): SunUvSnapshot {
+        val json = getJson(
+            "https://api.open-meteo.com/v1/forecast" +
+                "?latitude=${location.latitude}&longitude=${location.longitude}" +
+                "&current=uv_index&timezone=auto"
+        )
+        return SunUvSnapshot(json.getJSONObject("current").getDouble("uv_index"))
+    }
+
+    fun fetchSunTimes(location: WeatherLocation): SunTimesSnapshot {
+        val json = getJson(
+            "https://api.open-meteo.com/v1/forecast" +
+                "?latitude=${location.latitude}&longitude=${location.longitude}" +
+                "&daily=sunrise,sunset&forecast_days=1&timezone=auto"
+        )
+        val daily = json.getJSONObject("daily")
+        val offset = ZoneOffset.ofTotalSeconds(json.optInt("utc_offset_seconds", 0))
+        val sunrise = daily.getJSONArray("sunrise").getString(0)
+        val sunset = daily.getJSONArray("sunset").getString(0)
+        return SunTimesSnapshot(
+            sunrise = sunrise,
+            sunset = sunset,
+            sunriseEpochMillis = LocalDateTime.parse(sunrise).toInstant(offset).toEpochMilli(),
+            sunsetEpochMillis = LocalDateTime.parse(sunset).toInstant(offset).toEpochMilli()
+        )
+    }
+
+    fun fetchAirQuality(location: WeatherLocation): AirQualitySnapshot {
+        val json = getJson(
+            "https://air-quality-api.open-meteo.com/v1/air-quality" +
+                "?latitude=${location.latitude}&longitude=${location.longitude}" +
+                "&current=us_aqi,pm2_5&timezone=auto"
+        )
+        val current = json.getJSONObject("current")
+        return AirQualitySnapshot(
+            aqi = current.getDouble("us_aqi").roundToInt(),
+            pm25 = current.getDouble("pm2_5")
         )
     }
 
@@ -178,10 +242,12 @@ internal fun getLastWeatherLocation(context: Context, forecast: Boolean): Weathe
 internal fun getLastWeatherLocation(
     context: Context,
     forecast: Boolean,
-    hourly: Boolean
+    hourly: Boolean,
+    locationType: String? = null
 ): WeatherLocation? {
     val preferences = context.getSharedPreferences("weather_widgets", Context.MODE_PRIVATE)
     val key = when {
+        locationType != null -> "last_${locationType}_location"
         hourly -> "last_hourly_location"
         forecast -> "last_forecast_location"
         else -> "last_current_location"
@@ -204,9 +270,11 @@ internal fun saveLastWeatherLocation(
     context: Context,
     forecast: Boolean,
     hourly: Boolean,
-    location: WeatherLocation
+    location: WeatherLocation,
+    locationType: String? = null
 ) {
     val key = when {
+        locationType != null -> "last_${locationType}_location"
         hourly -> "last_hourly_location"
         forecast -> "last_forecast_location"
         else -> "last_current_location"
@@ -243,6 +311,449 @@ private fun applyPendingWeatherLocation(context: Context, provider: Class<*>, wi
 private val weatherPreferenceLock = Any()
 private val weatherExecutor = Executors.newCachedThreadPool()
 
+internal fun uvRiskLabel(uvIndex: Double): Int = when {
+    uvIndex < 3.0 -> R.string.uv_risk_low
+    uvIndex < 6.0 -> R.string.uv_risk_moderate
+    uvIndex < 8.0 -> R.string.uv_risk_high
+    uvIndex < 11.0 -> R.string.uv_risk_very_high
+    else -> R.string.uv_risk_extreme
+}
+
+internal fun airQualityLabel(aqi: Int): Int = when {
+    aqi <= 50 -> R.string.air_quality_good
+    aqi <= 100 -> R.string.air_quality_moderate
+    aqi <= 150 -> R.string.air_quality_sensitive
+    aqi <= 200 -> R.string.air_quality_unhealthy
+    aqi <= 300 -> R.string.air_quality_very_unhealthy
+    else -> R.string.air_quality_hazardous
+}
+
+internal fun uvRiskColor(context: Context, uvIndex: Double): Int = context.getColor(
+    when {
+        uvIndex < 3.0 -> R.color.uv_low
+        uvIndex < 6.0 -> R.color.uv_moderate
+        uvIndex < 8.0 -> R.color.uv_high
+        uvIndex < 11.0 -> R.color.uv_very_high
+        else -> R.color.uv_extreme
+    }
+)
+
+internal fun airQualityColor(context: Context, aqi: Int): Int = context.getColor(
+    when {
+        aqi <= 50 -> R.color.aqi_good
+        aqi <= 100 -> R.color.aqi_moderate
+        aqi <= 150 -> R.color.aqi_sensitive
+        aqi <= 200 -> R.color.aqi_unhealthy
+        aqi <= 300 -> R.color.aqi_very_unhealthy
+        else -> R.color.aqi_hazardous
+    }
+)
+
+internal fun formatSunTime(value: String): String =
+    java.time.LocalDateTime.parse(value).format(
+        DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
+    )
+
+internal fun sunPathBitmap(
+    progress: Float,
+    isDaylight: Boolean,
+    showSun: Boolean,
+    colors: WidgetColors
+): Bitmap {
+    val width = 360
+    val height = 180
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val left = 52f
+    val right = width - left
+    val baseline = 148f
+    val peak = 22f
+    val center = width / 2f
+
+    val curve = Path().apply {
+        moveTo(left, baseline)
+        cubicTo(width * 0.28f, baseline, width * 0.34f, peak, center, peak)
+        cubicTo(width * 0.66f, peak, width * 0.72f, baseline, right, baseline)
+    }
+    val curvePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(
+            190,
+            Color.red(colors.foreground),
+            Color.green(colors.foreground),
+            Color.blue(colors.foreground)
+        )
+        style = Paint.Style.STROKE
+        strokeWidth = 8f
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    canvas.drawPath(curve, curvePaint)
+
+    val sunProgress = progress.coerceIn(0f, 1f)
+    val daylightHeight = sin(PI * sunProgress).toFloat().coerceAtLeast(0f)
+    val sunX = left + (right - left) * sunProgress
+    val sunY = if (isDaylight) {
+        baseline - (baseline - peak) * daylightHeight
+    } else {
+        baseline + 8f
+    }
+    if (showSun) {
+        val sunriseColor = Color.rgb(255, 151, 77)
+        val middayColor = Color.rgb(255, 224, 118)
+        val sunsetColor = Color.rgb(255, 119, 92)
+        val sunColor = if (sunProgress < 0.5f) {
+            blendColors(sunriseColor, middayColor, sunProgress * 2f)
+        } else {
+            blendColors(middayColor, sunsetColor, (sunProgress - 0.5f) * 2f)
+        }
+        val intensity = if (isDaylight) 0.5f + daylightHeight * 0.5f else 0.32f
+        val radius = 20f
+        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                sunX,
+                sunY,
+                radius * 2.8f,
+                intArrayOf(
+                    Color.argb((intensity * 125).roundToInt(), Color.red(sunColor), Color.green(sunColor), Color.blue(sunColor)),
+                    Color.TRANSPARENT
+                ),
+                null,
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawCircle(sunX, sunY, radius * 2.8f, glowPaint)
+        val sunPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(
+                (intensity * 255).roundToInt(),
+                Color.red(sunColor),
+                Color.green(sunColor),
+                Color.blue(sunColor)
+            )
+        }
+        canvas.drawCircle(sunX, sunY, radius, sunPaint)
+    }
+    return bitmap
+}
+
+private fun blendColors(start: Int, end: Int, fraction: Float): Int {
+    val amount = fraction.coerceIn(0f, 1f)
+    return Color.rgb(
+        (Color.red(start) + (Color.red(end) - Color.red(start)) * amount).roundToInt(),
+        (Color.green(start) + (Color.green(end) - Color.green(start)) * amount).roundToInt(),
+        (Color.blue(start) + (Color.blue(end) - Color.blue(start)) * amount).roundToInt()
+    )
+}
+
+enum class AuxiliaryWeatherKind {
+    SUN_UV,
+    SUN_TIMES,
+    AIR_QUALITY
+}
+
+abstract class AuxiliaryWeatherWidgetProvider : AppWidgetProvider() {
+    protected abstract fun kind(): AuxiliaryWeatherKind
+    protected abstract fun layoutId(): Int
+
+    override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
+        if (appWidgetIds.isEmpty()) return
+        val pendingResult = goAsync()
+        val remaining = AtomicInteger(appWidgetIds.size)
+        appWidgetIds.forEach { widgetId ->
+            applyPendingWidgetTheme(context, javaClass, widgetId)
+            applyPendingWeatherLocation(context, javaClass, widgetId)
+            renderAuxiliaryWeatherWidget(context, manager, widgetId, kind(), layoutId())
+            refreshAuxiliaryWeatherWidget(context, manager, widgetId, kind(), layoutId()) {
+                if (remaining.decrementAndGet() == 0) pendingResult.finish()
+            }
+        }
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        appWidgetIds.forEach { widgetId ->
+            val preferences = context.getSharedPreferences("weather_widgets", Context.MODE_PRIVATE)
+            preferences.edit()
+                .remove("sun_uv_index_$widgetId")
+                .remove("sun_times_sunrise_$widgetId")
+                .remove("sun_times_sunset_$widgetId")
+                .remove("sun_times_sunrise_epoch_$widgetId")
+                .remove("sun_times_sunset_epoch_$widgetId")
+                .remove("air_quality_aqi_$widgetId")
+                .remove("air_quality_pm25_$widgetId")
+                .apply()
+            clearWeatherWidget(context, widgetId)
+        }
+    }
+}
+
+class SunUvWidgetProvider : AuxiliaryWeatherWidgetProvider() {
+    override fun kind() = AuxiliaryWeatherKind.SUN_UV
+    override fun layoutId() = R.layout.widget_sun_uv
+}
+
+class AirQualityWidgetProvider : AuxiliaryWeatherWidgetProvider() {
+    override fun kind() = AuxiliaryWeatherKind.AIR_QUALITY
+    override fun layoutId() = R.layout.widget_air_quality
+}
+
+class SunTimesWidgetProvider : AuxiliaryWeatherWidgetProvider() {
+    override fun kind() = AuxiliaryWeatherKind.SUN_TIMES
+    override fun layoutId() = R.layout.widget_sun_times
+}
+
+internal fun refreshAuxiliaryWeatherWidgets(
+    context: Context,
+    provider: Class<out AuxiliaryWeatherWidgetProvider>,
+    kind: AuxiliaryWeatherKind,
+    layoutId: Int
+) {
+    val manager = AppWidgetManager.getInstance(context)
+    manager.getAppWidgetIds(android.content.ComponentName(context, provider)).forEach { widgetId ->
+        refreshAuxiliaryWeatherWidget(context, manager, widgetId, kind, layoutId, onComplete = {})
+    }
+}
+
+internal fun refreshSunUvWidgets(context: Context) =
+    refreshAuxiliaryWeatherWidgets(
+        context,
+        SunUvWidgetProvider::class.java,
+        AuxiliaryWeatherKind.SUN_UV,
+        R.layout.widget_sun_uv
+    )
+
+internal fun refreshAirQualityWidgets(context: Context) =
+    refreshAuxiliaryWeatherWidgets(
+        context,
+        AirQualityWidgetProvider::class.java,
+        AuxiliaryWeatherKind.AIR_QUALITY,
+        R.layout.widget_air_quality
+    )
+
+internal fun refreshSunTimesWidgets(context: Context) =
+    refreshAuxiliaryWeatherWidgets(
+        context,
+        SunTimesWidgetProvider::class.java,
+        AuxiliaryWeatherKind.SUN_TIMES,
+        R.layout.widget_sun_times
+    )
+
+private fun refreshAuxiliaryWeatherWidget(
+    context: Context,
+    manager: AppWidgetManager,
+    widgetId: Int,
+    kind: AuxiliaryWeatherKind,
+    layoutId: Int,
+    onComplete: () -> Unit
+) {
+    val preferences = context.getSharedPreferences("weather_widgets", Context.MODE_PRIVATE)
+    val name = preferences.getString("weather_location_$widgetId", null)
+    val latitude = preferences.getString("weather_latitude_$widgetId", null)?.toDoubleOrNull()
+    val longitude = preferences.getString("weather_longitude_$widgetId", null)?.toDoubleOrNull()
+    if (name == null || latitude == null || longitude == null) {
+        renderAuxiliaryWeatherWidget(context, manager, widgetId, kind, layoutId)
+        onComplete()
+        return
+    }
+    weatherExecutor.execute {
+        try {
+            val location = WeatherLocation(name, latitude, longitude)
+            when (kind) {
+                AuxiliaryWeatherKind.SUN_UV -> {
+                    val snapshot = OpenMeteo.fetchSunUv(location)
+                    preferences.edit()
+                        .putFloat("sun_uv_index_$widgetId", snapshot.uvIndex.toFloat())
+                        .apply()
+                }
+                AuxiliaryWeatherKind.SUN_TIMES -> {
+                    val snapshot = OpenMeteo.fetchSunTimes(location)
+                    preferences.edit()
+                        .putString("sun_times_sunrise_$widgetId", snapshot.sunrise)
+                        .putString("sun_times_sunset_$widgetId", snapshot.sunset)
+                        .putLong("sun_times_sunrise_epoch_$widgetId", snapshot.sunriseEpochMillis)
+                        .putLong("sun_times_sunset_epoch_$widgetId", snapshot.sunsetEpochMillis)
+                        .apply()
+                }
+                AuxiliaryWeatherKind.AIR_QUALITY -> {
+                    val snapshot = OpenMeteo.fetchAirQuality(location)
+                    preferences.edit()
+                        .putInt("air_quality_aqi_$widgetId", snapshot.aqi)
+                        .putFloat("air_quality_pm25_$widgetId", snapshot.pm25.toFloat())
+                        .apply()
+                }
+            }
+        } catch (error: Exception) {
+            Log.w("WeatherWidgets", "Unable to refresh $kind widget $widgetId", error)
+        } finally {
+            renderAuxiliaryWeatherWidget(context, manager, widgetId, kind, layoutId)
+            onComplete()
+        }
+    }
+}
+
+private fun renderAuxiliaryWeatherWidget(
+    context: Context,
+    manager: AppWidgetManager,
+    widgetId: Int,
+    kind: AuxiliaryWeatherKind,
+    layoutId: Int
+) {
+    val preferences = context.getSharedPreferences("weather_widgets", Context.MODE_PRIVATE)
+    val colors = widgetColors(context, widgetId)
+    val views = RemoteViews(context.packageName, layoutId)
+    val rootId = when (kind) {
+        AuxiliaryWeatherKind.SUN_UV -> R.id.sun_uv_root
+        AuxiliaryWeatherKind.SUN_TIMES -> R.id.sun_times_root
+        AuxiliaryWeatherKind.AIR_QUALITY -> R.id.air_quality_root
+    }
+    views.setInt(rootId, "setBackgroundResource", colors.backgroundDrawable)
+    when (kind) {
+        AuxiliaryWeatherKind.SUN_UV -> {
+            views.setTextColor(R.id.sun_uv_location, colors.foreground)
+            views.setTextColor(R.id.sun_uv_title, colors.accent)
+            views.setTextColor(R.id.sun_uv_value, colors.foreground)
+            views.setTextColor(R.id.sun_uv_risk, colors.secondary)
+            views.setInt(
+                R.id.sun_uv_risk,
+                "setBackgroundResource",
+                colors.pillDrawable
+            )
+            views.setTextViewText(
+                R.id.sun_uv_location,
+                preferences.getString("weather_location_$widgetId", null)
+                    ?: context.getString(R.string.weather_choose_city)
+            )
+            if (preferences.contains("sun_uv_index_$widgetId")) {
+                val uvIndex = preferences.getFloat("sun_uv_index_$widgetId", 0f).toDouble()
+                views.setTextViewText(R.id.sun_uv_value, String.format(Locale.getDefault(), "%.1f", uvIndex))
+                views.setTextViewText(R.id.sun_uv_risk, context.getString(uvRiskLabel(uvIndex)))
+                views.setTextColor(R.id.sun_uv_risk, uvRiskColor(context, uvIndex))
+            } else {
+                views.setTextViewText(R.id.sun_uv_value, "—")
+                views.setTextViewText(
+                    R.id.sun_uv_risk,
+                    context.getString(R.string.widget_data_unavailable)
+                )
+            }
+        }
+        AuxiliaryWeatherKind.SUN_TIMES -> {
+            views.setTextColor(R.id.sun_times_location, colors.foreground)
+            views.setTextColor(R.id.sun_times_header, colors.accent)
+            views.setTextColor(R.id.sun_times_sunrise, colors.foreground)
+            views.setTextColor(R.id.sun_times_sunset, colors.foreground)
+            views.setTextViewText(
+                R.id.sun_times_location,
+                preferences.getString("weather_location_$widgetId", null)
+                    ?: context.getString(R.string.weather_choose_city)
+            )
+            if (preferences.contains("sun_times_sunrise_$widgetId") &&
+                preferences.contains("sun_times_sunset_$widgetId")
+            ) {
+                views.setTextViewText(
+                    R.id.sun_times_sunrise,
+                    formatSunTime(preferences.getString("sun_times_sunrise_$widgetId", "").orEmpty())
+                )
+                views.setTextViewText(
+                    R.id.sun_times_sunset,
+                    formatSunTime(preferences.getString("sun_times_sunset_$widgetId", "").orEmpty())
+                )
+                val sunriseEpoch = preferences.getLong("sun_times_sunrise_epoch_$widgetId", 0L)
+                val sunsetEpoch = preferences.getLong("sun_times_sunset_epoch_$widgetId", 0L)
+                val now = System.currentTimeMillis()
+                val isDaylight = now in sunriseEpoch..sunsetEpoch
+                val progress = if (sunsetEpoch > sunriseEpoch) {
+                    ((now - sunriseEpoch).toFloat() / (sunsetEpoch - sunriseEpoch))
+                        .coerceIn(0f, 1f)
+                } else {
+                    0.5f
+                }
+                views.setImageViewBitmap(
+                    R.id.sun_times_horizon,
+                    sunPathBitmap(progress, isDaylight, true, colors)
+                )
+            } else {
+                views.setTextViewText(
+                    R.id.sun_times_sunrise,
+                    context.getString(R.string.widget_data_unavailable)
+                )
+                views.setTextViewText(
+                    R.id.sun_times_sunset,
+                    context.getString(R.string.widget_data_unavailable)
+                )
+                views.setImageViewBitmap(
+                    R.id.sun_times_horizon,
+                    sunPathBitmap(0.5f, false, false, colors)
+                )
+            }
+        }
+        AuxiliaryWeatherKind.AIR_QUALITY -> {
+            views.setTextColor(R.id.air_quality_location, colors.foreground)
+            views.setTextColor(R.id.air_quality_value, colors.foreground)
+            views.setTextColor(R.id.air_quality_aqi_label, colors.accent)
+            views.setTextColor(R.id.air_quality_pm25_label, colors.accent)
+            views.setTextColor(R.id.air_quality_category, colors.secondary)
+            views.setInt(
+                R.id.air_quality_category,
+                "setBackgroundResource",
+                colors.pillDrawable
+            )
+            views.setTextColor(R.id.air_quality_pm25, colors.foreground)
+            views.setTextViewText(
+                R.id.air_quality_location,
+                preferences.getString("weather_location_$widgetId", null)
+                    ?: context.getString(R.string.weather_choose_city)
+            )
+            if (preferences.contains("air_quality_aqi_$widgetId")) {
+                val aqi = preferences.getInt("air_quality_aqi_$widgetId", 0)
+                views.setTextViewText(R.id.air_quality_value, aqi.toString())
+                views.setTextViewText(
+                    R.id.air_quality_category,
+                    context.getString(airQualityLabel(aqi))
+                )
+                views.setTextColor(R.id.air_quality_category, airQualityColor(context, aqi))
+                views.setTextViewText(
+                    R.id.air_quality_pm25,
+                    context.getString(
+                        R.string.air_quality_pm25_measurement,
+                        preferences.getFloat("air_quality_pm25_$widgetId", 0f)
+                    )
+                )
+            } else {
+                views.setTextViewText(R.id.air_quality_value, "—")
+                views.setTextViewText(
+                    R.id.air_quality_category,
+                    context.getString(R.string.widget_data_unavailable)
+                )
+                views.setTextViewText(R.id.air_quality_pm25, "")
+            }
+        }
+    }
+    manager.updateAppWidget(widgetId, views)
+}
+
+internal fun updateAuxiliaryWeatherWidget(
+    context: Context,
+    widgetId: Int,
+    kind: AuxiliaryWeatherKind,
+    layoutId: Int
+) {
+    val manager = AppWidgetManager.getInstance(context)
+    renderAuxiliaryWeatherWidget(context, manager, widgetId, kind, layoutId)
+    refreshAuxiliaryWeatherWidget(context, manager, widgetId, kind, layoutId, onComplete = {})
+}
+
+internal fun updateSunUvWidget(context: Context, widgetId: Int) =
+    updateAuxiliaryWeatherWidget(
+        context, widgetId, AuxiliaryWeatherKind.SUN_UV, R.layout.widget_sun_uv
+    )
+
+internal fun updateAirQualityWidget(context: Context, widgetId: Int) =
+    updateAuxiliaryWeatherWidget(
+        context, widgetId, AuxiliaryWeatherKind.AIR_QUALITY, R.layout.widget_air_quality
+    )
+
+internal fun updateSunTimesWidget(context: Context, widgetId: Int) =
+    updateAuxiliaryWeatherWidget(
+        context, widgetId, AuxiliaryWeatherKind.SUN_TIMES, R.layout.widget_sun_times
+    )
 abstract class WeatherWidgetProvider : AppWidgetProvider() {
     protected abstract fun layoutId(): Int
     protected abstract fun isForecast(): Boolean

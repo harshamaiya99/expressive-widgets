@@ -7,4 +7,15 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+    <color name="uv_low">#48A56A</color>
+    <color name="uv_moderate">#D4A72C</color>
+    <color name="uv_high">#E98539</color>
+    <color name="uv_very_high">#D95C59</color>
+    <color name="uv_extreme">#9859A6</color>
+    <color name="aqi_good">#36A675</color>
+    <color name="aqi_moderate">#D9B52F</color>
+    <color name="aqi_sensitive">#E78336</color>
+    <color name="aqi_unhealthy">#D95B5B</color>
+    <color name="aqi_very_unhealthy">#9859A6</color>
+    <color name="aqi_hazardous">#7D3F57</color>
 </resources>

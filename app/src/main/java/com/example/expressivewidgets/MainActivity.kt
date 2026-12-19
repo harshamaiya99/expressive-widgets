@@ -5,6 +5,8 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
+import android.view.LayoutInflater
+import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -94,7 +96,10 @@ private enum class GalleryWidget(val title: String) {
     RomanClock("Roman Numeral Clock"),
     CurrentWeather("Current Weather"),
     SevenDayForecast("7-Day Forecast"),
-    HourlyForecast("Hourly Forecast")
+    HourlyForecast("Hourly Forecast"),
+    SunUv("Sun & UV"),
+    SunTimes("Sunrise & Sunset"),
+    AirQuality("Air Quality")
 }
 
 private fun widgetPreviewTimeFormatKey(widget: GalleryWidget) =
@@ -208,6 +213,16 @@ class MainActivity : ComponentActivity() {
                             requestWidgetPin(HourlyWeatherWidgetProvider::class.java, darkTheme)
                         }
                     },
+                    onAddAuxiliaryWeatherWidget = { widget, darkTheme, location ->
+                        val provider = when (widget) {
+                            GalleryWidget.SunUv -> SunUvWidgetProvider::class.java
+                            GalleryWidget.SunTimes -> SunTimesWidgetProvider::class.java
+                            GalleryWidget.AirQuality -> AirQualityWidgetProvider::class.java
+                            else -> error("Unsupported auxiliary weather widget: $widget")
+                        }
+                        savePendingWeatherLocation(this, provider, location)
+                        requestWidgetPin(provider, darkTheme)
+                    },
                     isDark = isDark,
                     widgetPreviewDarkThemes = widgetPreviewDarkThemes,
                     onWidgetPreviewThemeChange = { widget, darkTheme ->
@@ -276,6 +291,9 @@ class MainActivity : ComponentActivity() {
         refreshWeatherWidgets(
             this, HourlyWeatherWidgetProvider::class.java, forecast = false, hourly = true
         )
+        refreshSunUvWidgets(this)
+        refreshSunTimesWidgets(this)
+        refreshAirQualityWidgets(this)
     }
 
     private fun updatePreviewAlarm(use24Hour: Boolean) {
@@ -332,6 +350,7 @@ private fun WidgetGalleryApp(
     onAddCurrentWeatherWidget: (Boolean, WeatherLocation) -> Unit,
     onAddSevenDayWeatherWidget: (Boolean, WeatherLocation) -> Unit,
     onAddHourlyWeatherWidget: (Boolean, WeatherLocation) -> Unit,
+    onAddAuxiliaryWeatherWidget: (GalleryWidget, Boolean, WeatherLocation) -> Unit,
     isDark: Boolean,
     widgetPreviewDarkThemes: Map<GalleryWidget, Boolean>,
     onWidgetPreviewThemeChange: (GalleryWidget, Boolean) -> Unit,
@@ -459,6 +478,7 @@ private fun WidgetGalleryApp(
                 onAddCurrentWeatherWidget = onAddCurrentWeatherWidget,
                 onAddSevenDayWeatherWidget = onAddSevenDayWeatherWidget,
                 onAddHourlyWeatherWidget = onAddHourlyWeatherWidget,
+                onAddAuxiliaryWeatherWidget = onAddAuxiliaryWeatherWidget,
                 onTimeFormatChange = onTimeFormatChange,
                 searchActive = gallerySearchActive,
                 onSearchClose = { gallerySearchActive = false },
@@ -494,6 +514,7 @@ private fun GalleryScreen(
     onAddCurrentWeatherWidget: (Boolean, WeatherLocation) -> Unit,
     onAddSevenDayWeatherWidget: (Boolean, WeatherLocation) -> Unit,
     onAddHourlyWeatherWidget: (Boolean, WeatherLocation) -> Unit,
+    onAddAuxiliaryWeatherWidget: (GalleryWidget, Boolean, WeatherLocation) -> Unit,
     onTimeFormatChange: (GalleryWidget, Boolean) -> Unit,
     searchActive: Boolean,
     onSearchClose: () -> Unit,
@@ -535,6 +556,9 @@ private fun GalleryScreen(
             }
             GalleryWidget.HourlyForecast -> location?.let {
                 onAddHourlyWeatherWidget(darkTheme, it)
+            }
+            GalleryWidget.SunUv, GalleryWidget.SunTimes, GalleryWidget.AirQuality -> location?.let {
+                onAddAuxiliaryWeatherWidget(widget, darkTheme, it)
             }
         }
     }
@@ -707,11 +731,19 @@ private fun WidgetDetailsScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val isForecast = widget == GalleryWidget.SevenDayForecast
     val isHourly = widget == GalleryWidget.HourlyForecast
+    val locationType = when (widget) {
+        GalleryWidget.SunUv -> "sun_uv"
+        GalleryWidget.SunTimes -> "sun_times"
+        GalleryWidget.AirQuality -> "air_quality"
+        else -> null
+    }
+    val isWeatherWidget = widget == GalleryWidget.CurrentWeather ||
+        isForecast || isHourly || locationType != null
     var selectedLocation by remember(widget, configuredWeatherWidgetId) {
         mutableStateOf(
-            if (widget == GalleryWidget.CurrentWeather || isForecast || isHourly) {
+            if (isWeatherWidget) {
                 configuredWeatherWidgetId?.let { getWeatherWidgetLocation(context, it) }
-                    ?: getLastWeatherLocation(context, isForecast, isHourly)
+                    ?: getLastWeatherLocation(context, isForecast, isHourly, locationType)
             } else {
                 null
             }
@@ -748,13 +780,16 @@ private fun WidgetDetailsScreen(
             }
             if (widget == GalleryWidget.CurrentWeather ||
                 widget == GalleryWidget.SevenDayForecast ||
-                widget == GalleryWidget.HourlyForecast
+                widget == GalleryWidget.HourlyForecast ||
+                locationType != null
             ) {
                 WeatherCityPicker(
                     selectedLocation = selectedLocation,
                     onLocationSelected = {
                         selectedLocation = it
-                        saveLastWeatherLocation(context, isForecast, isHourly, it)
+                        saveLastWeatherLocation(
+                            context, isForecast, isHourly, it, locationType
+                        )
                     }
                 )
             }
@@ -802,14 +837,9 @@ private fun WidgetDetailsScreen(
             }
         }
         Button(
-            enabled = widget != GalleryWidget.CurrentWeather &&
-                widget != GalleryWidget.SevenDayForecast &&
-                widget != GalleryWidget.HourlyForecast || selectedLocation != null,
+            enabled = !isWeatherWidget || selectedLocation != null,
             onClick = {
-                if (widget == GalleryWidget.CurrentWeather ||
-                    widget == GalleryWidget.SevenDayForecast ||
-                    widget == GalleryWidget.HourlyForecast
-                ) {
+                if (isWeatherWidget) {
                     selectedLocation?.let { onAddWeather(widgetDarkTheme, it) }
                 } else {
                     onAdd(widgetDarkTheme, use24Hour, null)
@@ -987,6 +1017,98 @@ private fun WidgetPreview(
         GalleryWidget.CurrentWeather -> WeatherPreview(isDark, forecast = false, compact)
         GalleryWidget.SevenDayForecast -> WeatherPreview(isDark, forecast = true, compact)
         GalleryWidget.HourlyForecast -> HourlyWeatherPreview(isDark, compact)
+        GalleryWidget.SunUv, GalleryWidget.SunTimes, GalleryWidget.AirQuality ->
+            AuxiliaryWeatherPreview(widget, isDark, compact)
+    }
+}
+
+@Composable
+private fun AuxiliaryWeatherPreview(
+    widget: GalleryWidget,
+    isDark: Boolean,
+    compact: Boolean
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val layoutId = when (widget) {
+        GalleryWidget.SunUv -> R.layout.widget_sun_uv
+        GalleryWidget.SunTimes -> R.layout.widget_sun_times
+        GalleryWidget.AirQuality -> R.layout.widget_air_quality
+        else -> error("Unsupported auxiliary weather preview: $widget")
+    }
+    val colors = widgetColorsForTheme(isDark)
+    key(layoutId) {
+        AndroidView(
+            factory = { viewContext ->
+                LayoutInflater.from(viewContext).inflate(layoutId, null, false)
+            },
+            modifier = Modifier.size(if (compact) 132.dp else 220.dp),
+            update = { view ->
+                when (widget) {
+                    GalleryWidget.SunUv -> {
+                        view.setBackgroundResource(colors.backgroundDrawable)
+                        view.findViewById<TextView>(R.id.sun_uv_location).apply {
+                            text = "Helsinki"
+                            setTextColor(colors.foreground)
+                        }
+                        view.findViewById<TextView>(R.id.sun_uv_value).apply {
+                            text = "5.2"
+                            setTextColor(colors.foreground)
+                        }
+                        view.findViewById<TextView>(R.id.sun_uv_title)
+                            .setTextColor(colors.accent)
+                        view.findViewById<TextView>(R.id.sun_uv_risk).apply {
+                            text = context.getString(R.string.uv_risk_moderate)
+                            setBackgroundResource(colors.pillDrawable)
+                            setTextColor(uvRiskColor(context, 5.2))
+                        }
+                    }
+                    GalleryWidget.SunTimes -> {
+                        view.setBackgroundResource(colors.backgroundDrawable)
+                        view.findViewById<TextView>(R.id.sun_times_location).apply {
+                            text = "Bengaluru, India"
+                            setTextColor(colors.foreground)
+                        }
+                        view.findViewById<TextView>(R.id.sun_times_header)
+                            .setTextColor(colors.accent)
+                        view.findViewById<TextView>(R.id.sun_times_sunrise).apply {
+                            text = "6:35 AM"
+                            setTextColor(colors.foreground)
+                        }
+                        view.findViewById<TextView>(R.id.sun_times_sunset).apply {
+                            text = "5:57 PM"
+                            setTextColor(colors.foreground)
+                        }
+                        view.findViewById<android.widget.ImageView>(R.id.sun_times_horizon)
+                            .setImageBitmap(sunPathBitmap(0.68f, true, true, colors))
+                    }
+                    GalleryWidget.AirQuality -> {
+                        view.setBackgroundResource(colors.backgroundDrawable)
+                        view.findViewById<TextView>(R.id.air_quality_location).apply {
+                            text = "Bengaluru, India"
+                            setTextColor(colors.foreground)
+                        }
+                        view.findViewById<TextView>(R.id.air_quality_aqi_label)
+                            .setTextColor(colors.accent)
+                        view.findViewById<TextView>(R.id.air_quality_value).apply {
+                            text = "88"
+                            setTextColor(colors.foreground)
+                        }
+                        view.findViewById<TextView>(R.id.air_quality_category).apply {
+                            text = context.getString(R.string.air_quality_moderate)
+                            setBackgroundResource(colors.pillDrawable)
+                            setTextColor(airQualityColor(context, 88))
+                        }
+                        view.findViewById<TextView>(R.id.air_quality_pm25_label)
+                            .setTextColor(colors.accent)
+                        view.findViewById<TextView>(R.id.air_quality_pm25).apply {
+                            text = context.getString(R.string.air_quality_pm25_measurement, 40.6f)
+                            setTextColor(colors.foreground)
+                        }
+                    }
+                    else -> error("Unsupported auxiliary weather preview: $widget")
+                }
+            }
+        )
     }
 }
 

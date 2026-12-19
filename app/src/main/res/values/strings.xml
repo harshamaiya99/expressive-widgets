@@ -14,6 +14,9 @@
     <string name="widget_current_weather_description">Current weather for a selected city</string>
     <string name="widget_three_day_weather_description">Current conditions and a 7-day forecast</string>
     <string name="widget_hourly_weather_description">Scrollable hourly weather forecast for the next 24 hours</string>
+    <string name="widget_sun_uv_description">2×2 UV index for a selected city</string>
+    <string name="widget_sun_times_description">2×2 sunrise and sunset times for a selected city</string>
+    <string name="widget_air_quality_description">2×2 air quality index and PM2.5 for a selected city</string>
     <string name="weather_next_24_hours">Next 24 hours</string>
     <string name="weather_hourly_empty">Hourly forecast unavailable</string>
     <string name="weather_now">Now</string>
@@ -44,4 +47,24 @@
     <string name="weather_choose_city">Choose a city</string>
     <string name="weather_widget_choose_city">Tap to choose a city</string>
     <string name="weather_save_location">Save location</string>
+    <string name="widget_data_unavailable">Data unavailable</string>
+    <string name="sun_uv_title">UV INDEX</string>
+    <string name="sunrise_icon_description">Sunrise</string>
+    <string name="sunset_icon_description">Sunset</string>
+    <string name="sunset_horizon_description">Sun path showing its position in the sky</string>
+    <string name="sun_times_header">Sun</string>
+    <string name="uv_risk_low">Low</string>
+    <string name="uv_risk_moderate">Moderate</string>
+    <string name="uv_risk_high">High</string>
+    <string name="uv_risk_very_high">Very high</string>
+    <string name="uv_risk_extreme">Extreme</string>
+    <string name="air_quality_aqi_label">AQI</string>
+    <string name="air_quality_pm25_label">PM2.5</string>
+    <string name="air_quality_pm25_measurement">%1$.1f μg/m³</string>
+    <string name="air_quality_good">Good</string>
+    <string name="air_quality_moderate">Moderate</string>
+    <string name="air_quality_sensitive">Sensitive</string>
+    <string name="air_quality_unhealthy">Unhealthy</string>
+    <string name="air_quality_very_unhealthy">Very unhealthy</string>
+    <string name="air_quality_hazardous">Hazardous</string>
 </resources>
