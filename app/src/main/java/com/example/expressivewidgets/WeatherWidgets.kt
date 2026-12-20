@@ -836,6 +836,16 @@ internal fun saveWeatherWidgetLocation(
     editor.apply()
 }
 
+internal fun getWeatherWidgetLocation(context: Context, widgetId: Int): WeatherLocation? {
+    val preferences = context.getSharedPreferences("weather_widgets", Context.MODE_PRIVATE)
+    val name = preferences.getString("weather_location_$widgetId", null) ?: return null
+    val latitude = preferences.getString("weather_latitude_$widgetId", null)?.toDoubleOrNull()
+        ?: return null
+    val longitude = preferences.getString("weather_longitude_$widgetId", null)?.toDoubleOrNull()
+        ?: return null
+    return WeatherLocation(name, latitude, longitude)
+}
+
 internal fun updateWeatherWidget(context: Context, widgetId: Int, forecast: Boolean) {
     val manager = AppWidgetManager.getInstance(context)
     val layoutId = if (forecast) R.layout.widget_three_day_weather else R.layout.widget_current_weather

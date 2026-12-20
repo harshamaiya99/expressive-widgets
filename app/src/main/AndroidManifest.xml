@@ -226,6 +226,18 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/screen_time_heatmap_widget_info" />
         </receiver>
+        <receiver
+            android:name=".BatteryWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_battery_description">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.BATTERY_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/battery_widget_info" />
+        </receiver>
     </application>
 
 </manifest>

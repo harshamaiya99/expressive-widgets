@@ -69,6 +69,13 @@ internal fun clearWidgetTimeFormat(context: Context, widgetId: Int) {
         .apply()
 }
 
+internal fun saveWidgetTimeFormat(context: Context, widgetId: Int, use24Hour: Boolean) {
+    context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .putBoolean(widgetTimeFormatKey(widgetId), use24Hour)
+        .apply()
+}
+
 private fun widgetTimeFormatKey(widgetId: Int) = "widget_24_hour_$widgetId"
 
 private fun pendingWidgetTimeFormatKey(provider: Class<*>) =

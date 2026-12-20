@@ -5,6 +5,7 @@
 - This is a native Android app using Kotlin, Jetpack Compose for the app UI, and XML layouts with `RemoteViews` for home-screen widgets.
 - Main sources are under `app/src/main/java/com/example/expressivewidgets/`; Android resources are under `app/src/main/res/`.
 - Keep changes scoped to the requested behavior. Follow existing Compose, Kotlin, resource naming, and Android widget-provider patterns.
+- For UI, UX, preview, or widget-appearance work, follow `.ai/DESIGN_GUIDELINES.md`.
 
 ## Architecture
 
@@ -52,6 +53,9 @@ The wrapper currently uses a local Gradle 9.6.0 archive configured in `gradle/wr
 ## Editing guidance
 
 - Make precise changes and retain unrelated user edits in the worktree.
+- Before visual changes, inspect the relevant screen or supplied screenshot and identify the cause (layout, shape, spacing, clipping, color, elevation, or interaction) instead of applying generic polish.
+- For layered cards, evaluate surface colors, insets, corner radii, clipping, and shadows together; do not assume changing a radius alone fixes a corner artifact.
+- For visual changes, inspect fresh emulator/device screenshots in light and dark themes and at relevant widget sizes when available. If unavailable, state that visual validation remains incomplete; a successful build is not visual verification.
 - Do not add dependencies unless the existing APIs cannot reasonably satisfy the requirement.
 - Keep strings in Android resources when they are user-facing and localizable.
 - For widget rendering changes, update both the on-device `RemoteViews` implementation and the app's Compose-hosted preview where relevant.

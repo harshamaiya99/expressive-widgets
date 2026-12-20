@@ -11,9 +11,24 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -34,6 +49,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,12 +67,15 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -64,9 +84,11 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -85,26 +107,28 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-private enum class Section(val title: String, val icon: Int) {
-    Gallery("Gallery", R.drawable.ic_clock), Settings("Settings", R.drawable.ic_settings)
+private enum class Section(val titleRes: Int, val icon: Int) {
+    Gallery(R.string.section_gallery, R.drawable.ic_clock),
+    Settings(R.string.section_settings, R.drawable.ic_settings)
 }
 
-private enum class GalleryWidget(val title: String) {
-    ClockCalendar("Clock & Calendar"),
-    Calendar("Calendar"),
-    DateWeek("Date & Week"),
-    Clock("Clock"),
-    AnalogClock("Analog Clock"),
-    EnglishClock("English Number Clock"),
-    RomanClock("Roman Numeral Clock"),
-    CurrentWeather("Current Weather"),
-    SevenDayForecast("7-Day Forecast"),
-    HourlyForecast("Hourly Forecast"),
-    SunUv("Sun & UV"),
-    SunTimes("Sunrise & Sunset"),
-    AirQuality("Air Quality"),
-    ScreenTime("Screen Time"),
-    ScreenTimeHeatmap("Weekly Screen Time")
+internal enum class GalleryWidget(val titleRes: Int) {
+    ClockCalendar(R.string.widget_title_clock_calendar),
+    Calendar(R.string.widget_title_calendar),
+    DateWeek(R.string.widget_title_date_week),
+    Clock(R.string.widget_title_clock),
+    AnalogClock(R.string.widget_title_analog_clock),
+    EnglishClock(R.string.widget_title_english_clock),
+    RomanClock(R.string.widget_title_roman_clock),
+    CurrentWeather(R.string.widget_title_current_weather),
+    SevenDayForecast(R.string.widget_title_seven_day_forecast),
+    HourlyForecast(R.string.widget_title_hourly_forecast),
+    SunUv(R.string.widget_title_sun_uv),
+    SunTimes(R.string.widget_title_sun_times),
+    AirQuality(R.string.widget_title_air_quality),
+    ScreenTime(R.string.widget_title_screen_time),
+    ScreenTimeHeatmap(R.string.widget_title_screen_time_heatmap),
+    Battery(R.string.widget_title_battery)
 }
 
 private fun widgetPreviewTimeFormatKey(widget: GalleryWidget) =
@@ -156,8 +180,16 @@ class MainActivity : ComponentActivity() {
                     }
                 )
             }
-            ExpressiveWidgetsTheme(darkTheme = isDark, dynamicColor = dynamicColor) {
-                WidgetGalleryApp(
+            Crossfade(
+                targetState = isDark to dynamicColor,
+                animationSpec = tween(durationMillis = 220),
+                label = "app_theme_crossfade"
+            ) { themeState ->
+                ExpressiveWidgetsTheme(
+                    darkTheme = themeState.first,
+                    dynamicColor = themeState.second
+                ) {
+                    WidgetGalleryApp(
                     initialWeatherWidget = initialWeatherWidget,
                     configuredWeatherWidgetId = configuredWeatherWidgetId,
                     previewAlarmTime = previewAlarmTime,
@@ -187,6 +219,9 @@ class MainActivity : ComponentActivity() {
                     },
                     onAddScreenTimeHeatmapWidget = { darkTheme ->
                         requestWidgetPin(ScreenTimeHeatmapWidgetProvider::class.java, darkTheme)
+                    },
+                    onAddBatteryWidget = { darkTheme ->
+                        requestWidgetPin(BatteryWidgetProvider::class.java, darkTheme)
                     },
                     onAddCurrentWeatherWidget = { darkTheme, location ->
                         if (configuredWeatherWidgetId != null &&
@@ -290,7 +325,8 @@ class MainActivity : ComponentActivity() {
                             updatePreviewAlarm(use24Hour)
                         }
                     }
-                )
+                    )
+                }
             }
         }
 
@@ -336,6 +372,7 @@ class MainActivity : ComponentActivity() {
         refreshAirQualityWidgets(this)
         ScreenTimeWidgetProvider.updateAll(this)
         ScreenTimeHeatmapWidgetProvider.updateAll(this)
+        BatteryWidgetProvider.updateAll(this)
     }
 
     private fun updatePreviewAlarm(use24Hour: Boolean) {
@@ -377,6 +414,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+
 @Composable
 private fun WidgetGalleryApp(
     initialWeatherWidget: GalleryWidget?,
@@ -391,6 +429,7 @@ private fun WidgetGalleryApp(
     onAddRomanAnalogClockWidget: (Boolean) -> Unit,
     onAddScreenTimeWidget: (Boolean) -> Unit,
     onAddScreenTimeHeatmapWidget: (Boolean) -> Unit,
+    onAddBatteryWidget: (Boolean) -> Unit,
     onAddCurrentWeatherWidget: (Boolean, WeatherLocation?) -> Unit,
     onAddSevenDayWeatherWidget: (Boolean, WeatherLocation?) -> Unit,
     onAddHourlyWeatherWidget: (Boolean, WeatherLocation?) -> Unit,
@@ -406,8 +445,9 @@ private fun WidgetGalleryApp(
     widgetTimeFormats: Map<GalleryWidget, Boolean>,
     onTimeFormatChange: (GalleryWidget, Boolean) -> Unit
 ) {
-    var section by remember { mutableStateOf(Section.Gallery) }
-    var gallerySearchActive by remember { mutableStateOf(false) }
+    var section by rememberSaveable { mutableStateOf(Section.Gallery) }
+    var gallerySearchActive by rememberSaveable { mutableStateOf(false) }
+    val screenStateHolder = rememberSaveableStateHolder()
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
@@ -431,14 +471,32 @@ private fun WidgetGalleryApp(
                     ) {
                         Section.entries.forEach { destination ->
                             val selected = section == destination
+                            val containerColor by animateColorAsState(
+                                targetValue = if (selected) {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainer
+                                },
+                                animationSpec = tween(durationMillis = 220),
+                                label = "navigation_tab_color"
+                            )
+                            val contentColor by animateColorAsState(
+                                targetValue = if (selected) {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                animationSpec = tween(durationMillis = 220),
+                                label = "navigation_tab_content_color"
+                            )
                             Row(
                                 Modifier
                                     .clip(RoundedCornerShape(50))
-                                    .background(
-                                        if (selected) MaterialTheme.colorScheme.secondaryContainer
-                                        else MaterialTheme.colorScheme.surfaceContainer
-                                    )
-                                    .clickable(role = Role.Tab) {
+                                    .background(containerColor)
+                                    .selectable(
+                                        selected = selected,
+                                        role = Role.Tab
+                                    ) {
                                         section = destination
                                         if (destination != Section.Gallery) {
                                             gallerySearchActive = false
@@ -452,20 +510,12 @@ private fun WidgetGalleryApp(
                                     painter = painterResource(destination.icon),
                                     contentDescription = null,
                                     modifier = Modifier.size(22.dp),
-                                    tint = if (selected) {
-                                        MaterialTheme.colorScheme.onSecondaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
+                                    tint = contentColor
                                 )
                                 Text(
-                                    destination.title,
+                                    stringResource(destination.titleRes),
                                     maxLines = 1,
-                                    color = if (selected) {
-                                        MaterialTheme.colorScheme.onSecondaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
+                                    color = contentColor,
                                     style = MaterialTheme.typography.labelLarge
                                 )
                             }
@@ -477,6 +527,7 @@ private fun WidgetGalleryApp(
                     Surface(
                         modifier = Modifier
                             .size(52.dp)
+                            .clip(RoundedCornerShape(50))
                             .clickable(
                                 role = Role.Button,
                                 onClick = { gallerySearchActive = !gallerySearchActive }
@@ -485,63 +536,91 @@ private fun WidgetGalleryApp(
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         tonalElevation = 3.dp
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                painter = painterResource(
-                                    if (gallerySearchActive) R.drawable.ic_close
-                                    else R.drawable.ic_search
-                                ),
-                                contentDescription = if (gallerySearchActive) {
-                                    "Close widget search"
-                                } else {
-                                    "Search widgets"
-                                },
-                                modifier = Modifier.size(24.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        AnimatedContent(
+                            targetState = gallerySearchActive,
+                            transitionSpec = {
+                                fadeIn(tween(160)) + slideInHorizontally(tween(180)) { it / 5 } togetherWith
+                                    fadeOut(tween(100)) + slideOutHorizontally(tween(140)) { -it / 5 }
+                            },
+                            label = "search_button_icon"
+                        ) { searchActive ->
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    painter = painterResource(
+                                        if (searchActive) R.drawable.ic_close
+                                        else R.drawable.ic_search
+                                    ),
+                                    contentDescription = stringResource(
+                                        if (searchActive) R.string.close_widget_search
+                                        else R.string.search_widgets
+                                    ),
+                                    modifier = Modifier.size(24.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
             }
         }
     ) { padding ->
-        when (section) {
-            Section.Gallery -> GalleryScreen(
-                initialWidget = initialWeatherWidget,
-                configuredWeatherWidgetId = configuredWeatherWidgetId,
-                widgetTimeFormats = widgetTimeFormats,
-                alarmTime = previewAlarmTime,
-                isDark = isDark,
-                widgetPreviewDarkThemes = widgetPreviewDarkThemes,
-                onWidgetPreviewThemeChange = onWidgetPreviewThemeChange,
-                onAddWidget = onAddWidget,
-                onAddCalendarWidget = onAddCalendarWidget,
-                onAddDateWeekWidget = onAddDateWeekWidget,
-                onAddClockWidget = onAddClockWidget,
-                onAddAnalogClockWidget = onAddAnalogClockWidget,
-                onAddEnglishAnalogClockWidget = onAddEnglishAnalogClockWidget,
-                onAddRomanAnalogClockWidget = onAddRomanAnalogClockWidget,
-                onAddScreenTimeWidget = onAddScreenTimeWidget,
-                onAddScreenTimeHeatmapWidget = onAddScreenTimeHeatmapWidget,
-                onAddCurrentWeatherWidget = onAddCurrentWeatherWidget,
-                onAddSevenDayWeatherWidget = onAddSevenDayWeatherWidget,
-                onAddHourlyWeatherWidget = onAddHourlyWeatherWidget,
-                onAddAuxiliaryWeatherWidget = onAddAuxiliaryWeatherWidget,
-                defaultWeatherLocation = defaultWeatherLocation,
-                onTimeFormatChange = onTimeFormatChange,
-                searchActive = gallerySearchActive,
-                onSearchClose = { gallerySearchActive = false },
-                modifier = Modifier.padding(padding)
-            )
-            Section.Settings -> SettingsScreen(
-                isDark = isDark,
-                onDarkChange = onDarkChange,
-                dynamicColor = dynamicColor,
-                onDynamicColorChange = onDynamicColorChange,
-                defaultWeatherLocation = defaultWeatherLocation,
-                onDefaultWeatherLocationChange = onDefaultWeatherLocationChange,
-                modifier = Modifier.padding(padding)
-            )
+        AnimatedContent(
+            targetState = section,
+            modifier = Modifier.padding(padding).fillMaxSize(),
+            transitionSpec = {
+                val movingForward = targetState == Section.Settings
+                (fadeIn(tween(220)) + slideInHorizontally(tween(280)) {
+                    if (movingForward) it / 12 else -it / 12
+                }) togetherWith
+                    (fadeOut(tween(120)) + slideOutHorizontally(tween(220)) {
+                        if (movingForward) -it / 12 else it / 12
+                    })
+            },
+            label = "main_section_transition"
+        ) { currentSection ->
+            when (currentSection) {
+                Section.Gallery -> screenStateHolder.SaveableStateProvider(Section.Gallery.name) {
+                GalleryScreen(
+                    initialWidget = initialWeatherWidget,
+                    configuredWeatherWidgetId = configuredWeatherWidgetId,
+                    widgetTimeFormats = widgetTimeFormats,
+                    alarmTime = previewAlarmTime,
+                    isDark = isDark,
+                    widgetPreviewDarkThemes = widgetPreviewDarkThemes,
+                    onWidgetPreviewThemeChange = onWidgetPreviewThemeChange,
+                    onAddWidget = onAddWidget,
+                    onAddCalendarWidget = onAddCalendarWidget,
+                    onAddDateWeekWidget = onAddDateWeekWidget,
+                    onAddClockWidget = onAddClockWidget,
+                    onAddAnalogClockWidget = onAddAnalogClockWidget,
+                    onAddEnglishAnalogClockWidget = onAddEnglishAnalogClockWidget,
+                    onAddRomanAnalogClockWidget = onAddRomanAnalogClockWidget,
+                    onAddScreenTimeWidget = onAddScreenTimeWidget,
+                    onAddScreenTimeHeatmapWidget = onAddScreenTimeHeatmapWidget,
+                    onAddBatteryWidget = onAddBatteryWidget,
+                    onAddCurrentWeatherWidget = onAddCurrentWeatherWidget,
+                    onAddSevenDayWeatherWidget = onAddSevenDayWeatherWidget,
+                    onAddHourlyWeatherWidget = onAddHourlyWeatherWidget,
+                    onAddAuxiliaryWeatherWidget = onAddAuxiliaryWeatherWidget,
+                    defaultWeatherLocation = defaultWeatherLocation,
+                    onTimeFormatChange = onTimeFormatChange,
+                    searchActive = gallerySearchActive,
+                    onSearchClose = { gallerySearchActive = false },
+                    modifier = Modifier.fillMaxSize()
+                )
+                }
+                Section.Settings -> screenStateHolder.SaveableStateProvider(Section.Settings.name) {
+                SettingsScreen(
+                    isDark = isDark,
+                    onDarkChange = onDarkChange,
+                    dynamicColor = dynamicColor,
+                    onDynamicColorChange = onDynamicColorChange,
+                    defaultWeatherLocation = defaultWeatherLocation,
+                    onDefaultWeatherLocationChange = onDefaultWeatherLocationChange,
+                    modifier = Modifier.fillMaxSize()
+                )
+                }
+            }
         }
     }
 }
@@ -564,6 +643,7 @@ private fun GalleryScreen(
     onAddRomanAnalogClockWidget: (Boolean) -> Unit,
     onAddScreenTimeWidget: (Boolean) -> Unit,
     onAddScreenTimeHeatmapWidget: (Boolean) -> Unit,
+    onAddBatteryWidget: (Boolean) -> Unit,
     onAddCurrentWeatherWidget: (Boolean, WeatherLocation?) -> Unit,
     onAddSevenDayWeatherWidget: (Boolean, WeatherLocation?) -> Unit,
     onAddHourlyWeatherWidget: (Boolean, WeatherLocation?) -> Unit,
@@ -574,13 +654,19 @@ private fun GalleryScreen(
     onSearchClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedWidget by remember(initialWidget) { mutableStateOf(initialWidget) }
-    var searchQuery by remember { mutableStateOf("") }
+    var selectedWidgetName by rememberSaveable(initialWidget?.name) {
+        mutableStateOf(initialWidget?.name)
+    }
+    val selectedWidget = selectedWidgetName?.let { name ->
+        GalleryWidget.entries.firstOrNull { it.name == name }
+    }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     val searchFocusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(searchActive) {
         if (searchActive) {
-            selectedWidget = null
+            selectedWidgetName = null
             searchFocusRequester.requestFocus()
             keyboardController?.show()
         } else {
@@ -589,7 +675,7 @@ private fun GalleryScreen(
         }
     }
     BackHandler(enabled = searchActive || selectedWidget != null) {
-        if (searchActive) onSearchClose() else selectedWidget = null
+        if (searchActive) onSearchClose() else selectedWidgetName = null
     }
 
     val addSelectedWidget: (GalleryWidget, Boolean, Boolean, WeatherLocation?) -> Unit =
@@ -604,6 +690,7 @@ private fun GalleryScreen(
             GalleryWidget.RomanClock -> onAddRomanAnalogClockWidget(darkTheme)
             GalleryWidget.ScreenTime -> onAddScreenTimeWidget(darkTheme)
             GalleryWidget.ScreenTimeHeatmap -> onAddScreenTimeHeatmapWidget(darkTheme)
+            GalleryWidget.Battery -> onAddBatteryWidget(darkTheme)
             GalleryWidget.CurrentWeather -> onAddCurrentWeatherWidget(darkTheme, location)
             GalleryWidget.SevenDayForecast -> onAddSevenDayWeatherWidget(darkTheme, location)
             GalleryWidget.HourlyForecast -> onAddHourlyWeatherWidget(darkTheme, location)
@@ -613,136 +700,228 @@ private fun GalleryScreen(
     }
 
     val currentWidget = selectedWidget
-    if (currentWidget == null || searchActive) {
-        val matchingWidgets = GalleryWidget.entries.filter {
-            it.title.contains(searchQuery.trim(), ignoreCase = true)
-        }
-        Column(modifier.fillMaxSize()) {
-            if (searchActive) {
-                TextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 12.dp)
-                        .focusRequester(searchFocusRequester),
-                    shape = RoundedCornerShape(28.dp),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        disabledIndicatorColor = Color.Transparent
-                    ),
-                    placeholder = { Text("Search widgets") },
-                    leadingIcon = {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_search),
-                            contentDescription = null
-                        )
-                    },
-                    singleLine = true
-                )
-            } else {
-                Row(
-                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Image(
-                        painter = painterResource(R.drawable.app_logo),
-                        contentDescription = null,
-                        modifier = Modifier.size(40.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.gallery_title),
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+    AnimatedContent(
+        targetState = currentWidget,
+        modifier = modifier,
+        transitionSpec = {
+            val openingDetails = targetState != null
+            (fadeIn(tween(220)) + slideInHorizontally(tween(280)) {
+                if (openingDetails) it / 10 else -it / 10
+            }) togetherWith
+                (fadeOut(tween(120)) + slideOutHorizontally(tween(220)) {
+                    if (openingDetails) -it / 10 else it / 10
+                })
+        },
+        label = "gallery_detail_transition"
+    ) { displayedWidget ->
+        if (displayedWidget == null) {
+            val matchingWidgets = GalleryWidget.entries.filter {
+                context.getString(it.titleRes).contains(searchQuery.trim(), ignoreCase = true)
             }
-            if (matchingWidgets.isEmpty()) {
-                Box(
-                    Modifier.weight(1f).fillMaxWidth().padding(24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        "No widgets found",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    matchingWidgets.forEach { widget ->
-                        item(
-                            span = {
-                                if (widget == GalleryWidget.ClockCalendar) {
-                                    GridItemSpan(maxLineSpan)
-                                } else {
-                                    GridItemSpan(1)
-                                }
-                            }
-                        ) {
-                            WidgetGalleryCard(
-                                title = widget.title,
-                                onClick = { selectedWidget = widget }
-                            ) {
-                                WidgetPreview(
-                                    widget,
-                                    widgetTimeFormats[widget] ?: false,
-                                    alarmTime,
-                                    isDark,
-                                    compact = true
+            Column(Modifier.fillMaxSize()) {
+                AnimatedContent(
+                    targetState = searchActive,
+                    modifier = Modifier.animateContentSize(),
+                    transitionSpec = {
+                        (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 8 }) togetherWith
+                            (fadeOut(tween(100)) + slideOutHorizontally(tween(160)) { -it / 8 })
+                    },
+                    label = "gallery_search_header"
+                ) { showSearch ->
+                    if (showSearch) {
+                        TextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 12.dp)
+                                .focusRequester(searchFocusRequester),
+                            shape = RoundedCornerShape(28.dp),
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent,
+                                disabledIndicatorColor = Color.Transparent
+                            ),
+                            placeholder = { Text(stringResource(R.string.search_widgets)) },
+                            leadingIcon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_search),
+                                    contentDescription = null
                                 )
+                            },
+                            trailingIcon = {
+                                if (searchQuery.isNotBlank()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_close),
+                                            contentDescription = stringResource(R.string.clear_search)
+                                        )
+                                    }
+                                }
+                            },
+                            singleLine = true
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.app_logo),
+                                contentDescription = null,
+                                modifier = Modifier.size(40.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.gallery_title),
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+                AnimatedContent(
+                    targetState = matchingWidgets.isEmpty(),
+                    modifier = Modifier.weight(1f),
+                    transitionSpec = {
+                        (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 12 }) togetherWith
+                            (fadeOut(tween(120)) + slideOutHorizontally(tween(160)) { -it / 12 })
+                    },
+                    label = "gallery_search_results"
+                ) { showingEmptyState ->
+                    if (showingEmptyState) {
+                        Column(
+                            Modifier.fillMaxSize().padding(24.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_search),
+                                contentDescription = null,
+                                modifier = Modifier.size(36.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                stringResource(R.string.no_widgets_found),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                stringResource(R.string.no_widgets_found_description),
+                                modifier = Modifier.padding(top = 4.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            TextButton(onClick = { searchQuery = "" }) {
+                                Text(stringResource(R.string.clear_search))
+                            }
+                        }
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            matchingWidgets.forEach { widget ->
+                                item(
+                                    key = widget.name,
+                                    span = {
+                                        if (widget == GalleryWidget.ClockCalendar) {
+                                            GridItemSpan(maxLineSpan)
+                                        } else {
+                                            GridItemSpan(1)
+                                        }
+                                    }
+                                ) {
+                                    Box(Modifier.animateContentSize()) {
+                                        WidgetGalleryCard(
+                                            title = stringResource(widget.titleRes),
+                                            backgroundColor = Color(
+                                                widgetColorsForTheme(isDark).background
+                                            ),
+                                            onClick = {
+                                                selectedWidgetName = widget.name
+                                                if (searchActive) onSearchClose()
+                                            }
+                                        ) {
+                                            WidgetPreview(
+                                                widget,
+                                                widgetTimeFormats[widget] ?: false,
+                                                alarmTime,
+                                                isDark,
+                                                compact = true
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
+        } else {
+            WidgetDetailsScreen(
+                widget = displayedWidget,
+                use24Hour = widgetTimeFormats[displayedWidget] ?: false,
+                alarmTime = alarmTime,
+                isDark = widgetPreviewDarkThemes[displayedWidget] ?: false,
+                onWidgetThemeChange = { darkTheme ->
+                    onWidgetPreviewThemeChange(displayedWidget, darkTheme)
+                },
+                onTimeFormatChange = { use24Hour ->
+                    onTimeFormatChange(displayedWidget, use24Hour)
+                },
+                onBack = { selectedWidgetName = null },
+                onAdd = { darkTheme, use24Hour, location ->
+                    addSelectedWidget(displayedWidget, darkTheme, use24Hour, location)
+                },
+                onAddWeather = { darkTheme, location ->
+                    addSelectedWidget(displayedWidget, darkTheme, false, location)
+                },
+                defaultWeatherLocation = defaultWeatherLocation,
+                isConfiguringWeatherWidget = initialWidget != null,
+                modifier = Modifier.fillMaxSize()
+            )
         }
-    } else {
-        WidgetDetailsScreen(
-            widget = currentWidget,
-            use24Hour = widgetTimeFormats[currentWidget] ?: false,
-            alarmTime = alarmTime,
-            isDark = widgetPreviewDarkThemes[currentWidget] ?: false,
-            onWidgetThemeChange = { darkTheme ->
-                onWidgetPreviewThemeChange(currentWidget, darkTheme)
-            },
-            onTimeFormatChange = { use24Hour ->
-                onTimeFormatChange(currentWidget, use24Hour)
-            },
-            onBack = { selectedWidget = null },
-            onAdd = { darkTheme, use24Hour, location ->
-                addSelectedWidget(currentWidget, darkTheme, use24Hour, location)
-            },
-            onAddWeather = { darkTheme, location ->
-                addSelectedWidget(currentWidget, darkTheme, false, location)
-            },
-            defaultWeatherLocation = defaultWeatherLocation,
-            isConfiguringWeatherWidget = initialWidget != null,
-            modifier = modifier
-        )
     }
 }
 
 @Composable
 private fun WidgetGalleryCard(
     title: String,
+    backgroundColor: Color,
     onClick: () -> Unit,
     preview: @Composable () -> Unit
 ) {
+    val cardShape = RoundedCornerShape(16.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.98f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "widget_card_press"
+    )
     Column(
         Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .clickable(role = Role.Button, onClick = onClick)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(cardShape)
+            .background(backgroundColor)
+            .clickable(
+                interactionSource = interactionSource,
+                role = Role.Button,
+                onClick = onClick
+            )
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -798,11 +977,11 @@ private fun WidgetDetailsScreen(
                 IconButton(onClick = onBack) {
                     Icon(
                         painter = painterResource(R.drawable.ic_arrow_back),
-                        contentDescription = "Back"
+                        contentDescription = stringResource(R.string.back)
                     )
                 }
                 Text(
-                    widget.title,
+                    stringResource(widget.titleRes),
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -810,15 +989,43 @@ private fun WidgetDetailsScreen(
             Box(
                 Modifier.fillMaxWidth()
                     .clip(RoundedCornerShape(28.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .background(
+                        animateColorAsState(
+                            targetValue = if (widgetDarkTheme) {
+                                widgetColorsForTheme(true).background.let {
+                                    Color(it)
+                                }
+                            } else {
+                                widgetColorsForTheme(false).background.let {
+                                    Color(it)
+                                }
+                            },
+                            animationSpec = tween(durationMillis = 220),
+                            label = "widget_detail_preview_background"
+                        ).value
+                    )
                     .padding(16.dp),
                 contentAlignment = Alignment.Center
             ) {
-                WidgetPreview(widget, use24Hour, alarmTime, widgetDarkTheme, compact = false)
+                AnimatedContent(
+                    targetState = widgetDarkTheme to use24Hour,
+                    transitionSpec = {
+                        fadeIn(tween(220)) togetherWith fadeOut(tween(180))
+                    },
+                    label = "widget_detail_theme_format_preview"
+                ) { previewState ->
+                    WidgetPreview(
+                        widget,
+                        previewState.second,
+                        alarmTime,
+                        previewState.first,
+                        compact = false
+                    )
+                }
             }
             if (widget == GalleryWidget.ClockCalendar || widget == GalleryWidget.Clock) {
                 Text(
-                    "Time format",
+                    stringResource(R.string.time_format),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -826,17 +1033,17 @@ private fun WidgetDetailsScreen(
                     FilterChip(
                         selected = !use24Hour,
                         onClick = { onTimeFormatChange(false) },
-                        label = { Text("12-hour") }
+                        label = { Text(stringResource(R.string.time_format_12_hour)) }
                     )
                     FilterChip(
                         selected = use24Hour,
                         onClick = { onTimeFormatChange(true) },
-                        label = { Text("24-hour") }
+                        label = { Text(stringResource(R.string.time_format_24_hour)) }
                     )
                 }
             }
             Text(
-                "Widget theme",
+                stringResource(R.string.widget_theme),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
@@ -847,7 +1054,7 @@ private fun WidgetDetailsScreen(
                         widgetDarkTheme = false
                         onWidgetThemeChange(false)
                     },
-                    label = { Text("Light") }
+                    label = { Text(stringResource(R.string.theme_light)) }
                 )
                 FilterChip(
                     selected = widgetDarkTheme,
@@ -855,7 +1062,7 @@ private fun WidgetDetailsScreen(
                         widgetDarkTheme = true
                         onWidgetThemeChange(true)
                     },
-                    label = { Text("Dark") }
+                    label = { Text(stringResource(R.string.theme_dark)) }
                 )
             }
         }
@@ -1047,6 +1254,7 @@ private fun WidgetPreview(
         GalleryWidget.HourlyForecast -> HourlyWeatherPreview(isDark, compact)
         GalleryWidget.ScreenTime -> ScreenTimePreview(isDark, compact)
         GalleryWidget.ScreenTimeHeatmap -> ScreenTimeHeatmapPreview(isDark, compact)
+        GalleryWidget.Battery -> BatteryPreview(isDark, compact)
         GalleryWidget.SunUv, GalleryWidget.SunTimes, GalleryWidget.AirQuality ->
             AuxiliaryWeatherPreview(widget, isDark, compact)
     }
@@ -1072,6 +1280,36 @@ private fun ScreenTimePreview(isDark: Boolean, compact: Boolean) {
                 }
                 view.findViewById<TextView>(R.id.screen_time_period).apply {
                     text = view.context.getString(R.string.screen_time_today_label)
+                    setTextColor(colors.secondary)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun BatteryPreview(isDark: Boolean, compact: Boolean) {
+    val layoutId = R.layout.widget_battery
+    val colors = widgetColorsForTheme(isDark)
+    key(layoutId) {
+        AndroidView(
+            factory = { viewContext ->
+                LayoutInflater.from(viewContext).inflate(layoutId, null, false)
+            },
+            modifier = Modifier.size(if (compact) 132.dp else 220.dp),
+            update = { view ->
+                view.setBackgroundResource(colors.backgroundDrawable)
+                view.findViewById<TextView>(R.id.battery_title)
+                    .setTextColor(colors.accent)
+                view.findViewById<TextView>(R.id.battery_value).apply {
+                    text = "72%"
+                    setTextColor(colors.foreground)
+                }
+                view.findViewById<android.widget.ProgressBar>(R.id.battery_progress).apply {
+                    progress = 72
+                }
+                view.findViewById<TextView>(R.id.battery_status).apply {
+                    text = view.context.getString(R.string.battery_charging)
                     setTextColor(colors.secondary)
                 }
             }
@@ -1215,193 +1453,175 @@ private fun AuxiliaryWeatherPreview(
 
 @Composable
 private fun HourlyWeatherPreview(isDark: Boolean, compact: Boolean) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val colors = widgetColorsForTheme(isDark)
-    Column(
-        Modifier
-            .size(width = if (compact) 132.dp else 300.dp, height = if (compact) 66.dp else 110.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color(colors.background))
-            .padding(horizontal = if (compact) 6.dp else 10.dp, vertical = 6.dp)
-    ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                "Helsinki",
-                color = Color(colors.foreground),
-                fontSize = if (compact) 10.sp else 14.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
-            Text(
-                "Next 24 hours",
-                color = Color(colors.secondary),
-                fontSize = if (compact) 8.sp else 11.sp
-            )
-        }
-        Spacer(Modifier.height(2.dp))
-        val hourlyItems = listOf(
-            "Now" to ("☀" to "23°"),
-            "11 AM" to ("⛅" to "24°"),
-            "12 PM" to ("☀" to "26°"),
-            "1 PM" to ("🌤" to "27°"),
-            "2 PM" to ("☁" to "25°"),
-            "3 PM" to ("🌦" to "24°")
-        )
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            hourlyItems.take(if (compact) 3 else 6).forEach { (time, weather) ->
-                Column(
-                    Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        time,
-                        color = Color(colors.secondary),
-                        fontSize = if (compact) 7.sp else 10.sp,
-                        maxLines = 1
-                    )
-                    Text(
-                        weather.first,
-                        color = Color(colors.foreground),
-                        fontSize = if (compact) 12.sp else 18.sp
-                    )
-                    Text(
-                        weather.second,
-                        color = Color(colors.foreground),
-                        fontSize = if (compact) 9.sp else 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+    val timeIds = listOf(
+        R.id.hourly_page_time_1, R.id.hourly_page_time_2,
+        R.id.hourly_page_time_3, R.id.hourly_page_time_4,
+        R.id.hourly_page_time_5, R.id.hourly_page_time_6
+    )
+    val iconIds = listOf(
+        R.id.hourly_page_icon_1, R.id.hourly_page_icon_2,
+        R.id.hourly_page_icon_3, R.id.hourly_page_icon_4,
+        R.id.hourly_page_icon_5, R.id.hourly_page_icon_6
+    )
+    val temperatureIds = listOf(
+        R.id.hourly_page_temp_1, R.id.hourly_page_temp_2,
+        R.id.hourly_page_temp_3, R.id.hourly_page_temp_4,
+        R.id.hourly_page_temp_5, R.id.hourly_page_temp_6
+    )
+    val sample = listOf(
+        Triple(context.getString(R.string.weather_now), "☀", 23),
+        Triple("11 AM", "⛅", 24),
+        Triple("12 PM", "☀", 26),
+        Triple("1 PM", "🌤", 27),
+        Triple("2 PM", "☁", 25),
+        Triple("3 PM", "🌦", 24)
+    )
+    AndroidView(
+        modifier = Modifier.size(
+            width = if (compact) 132.dp else 300.dp,
+            height = if (compact) 66.dp else 110.dp
+        ),
+        factory = { viewContext ->
+            LayoutInflater.from(viewContext).inflate(R.layout.widget_hourly_weather, null, false)
+        },
+        update = { root ->
+            root.setBackgroundResource(colors.backgroundDrawable)
+            if (compact) {
+                val compactPadding =
+                    (6 * root.resources.displayMetrics.density + 0.5f).toInt()
+                root.setPadding(compactPadding, compactPadding, compactPadding, compactPadding)
+            }
+            root.findViewById<TextView>(R.id.hourly_weather_location).apply {
+                text = "Helsinki"
+                setTextColor(colors.foreground)
+            }
+            root.findViewById<TextView>(R.id.hourly_weather_heading).apply {
+                text = context.getString(R.string.weather_next_24_hours)
+                setTextColor(colors.secondary)
+            }
+            root.findViewById<TextView>(R.id.hourly_forecast_previous).apply {
+                setTextColor(colors.secondary)
+                visibility = if (compact) android.view.View.GONE else android.view.View.VISIBLE
+            }
+            root.findViewById<TextView>(R.id.hourly_forecast_next).apply {
+                setTextColor(colors.secondary)
+                visibility = if (compact) android.view.View.GONE else android.view.View.VISIBLE
+            }
+            timeIds.forEachIndexed { index, id ->
+                val item = sample[index]
+                root.findViewById<TextView>(id).apply {
+                    text = if (compact && index >= 3) "" else item.first
+                    setTextColor(colors.secondary)
                 }
             }
+            iconIds.forEachIndexed { index, id ->
+                val item = sample[index]
+                root.findViewById<TextView>(id).apply {
+                    text = if (compact && index >= 3) "" else item.second
+                    setTextColor(colors.foreground)
+                }
+            }
+            temperatureIds.forEachIndexed { index, id ->
+                val item = sample[index]
+                root.findViewById<TextView>(id).apply {
+                    text = if (compact && index >= 3) "" else {
+                        context.getString(R.string.weather_temperature_celsius, item.third)
+                    }
+                    setTextColor(colors.foreground)
+                }
+            }
+            val forecastItems =
+                root.findViewById<android.widget.LinearLayout>(R.id.hourly_forecast_items)
+            for (index in 0 until forecastItems.childCount) {
+                forecastItems.getChildAt(index).visibility =
+                    if (compact && index >= 3) android.view.View.GONE else android.view.View.VISIBLE
+            }
         }
-    }
+    )
 }
 
 @Composable
 private fun WeatherPreview(isDark: Boolean, forecast: Boolean, compact: Boolean) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val colors = widgetColorsForTheme(isDark)
-    Column(
-        if (forecast && !compact) {
-            Modifier.fillMaxWidth().aspectRatio(300f / 150f)
-        } else {
-            Modifier.size(
-                width = when {
-                    compact && forecast -> 132.dp
-                    forecast -> 300.dp
-                    compact -> 132.dp
-                    else -> 220.dp
-                },
-                height = if (forecast && !compact) 150.dp else if (compact) 132.dp else 220.dp
-            )
-        }
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color(colors.background))
-            .padding(if (compact) 10.dp else 14.dp),
-        horizontalAlignment = if (forecast) Alignment.Start else Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        if (forecast) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "Helsinki",
-                    color = Color(colors.foreground),
-                    fontSize = if (compact) 12.sp else 14.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Column(horizontalAlignment = Alignment.End) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("☀", color = Color(colors.foreground), fontSize = if (compact) 23.sp else 26.sp)
-                        Text(
-                            "18°C",
-                            color = Color(colors.foreground),
-                            fontSize = if (compact) 26.sp else 30.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+    val layoutId = if (forecast) {
+        R.layout.widget_three_day_weather
+    } else {
+        R.layout.widget_current_weather
+    }
+    val width = when {
+        compact -> 132.dp
+        forecast -> 300.dp
+        else -> 220.dp
+    }
+    val height = if (forecast && !compact) 150.dp else if (compact) 132.dp else 220.dp
+    val dayLabelIds = listOf(
+        R.id.weather_day_1, R.id.weather_day_2, R.id.weather_day_3,
+        R.id.weather_day_4, R.id.weather_day_5, R.id.weather_day_6,
+        R.id.weather_day_7
+    )
+    val dayTemperatureIds = listOf(
+        R.id.weather_day_temp_1, R.id.weather_day_temp_2, R.id.weather_day_temp_3,
+        R.id.weather_day_temp_4, R.id.weather_day_temp_5, R.id.weather_day_temp_6,
+        R.id.weather_day_temp_7
+    )
+    val highs = listOf(20, 19, 17, 18, 20, 22, 21)
+    val lows = listOf(12, 11, 10, 11, 12, 14, 13)
+
+    key(layoutId) {
+        AndroidView(
+            modifier = Modifier.size(width, height),
+            factory = { viewContext ->
+                LayoutInflater.from(viewContext).inflate(layoutId, null, false)
+            },
+            update = { root ->
+                root.setBackgroundResource(colors.backgroundDrawable)
+                root.findViewById<TextView>(R.id.weather_location).apply {
+                    text = "Helsinki"
+                    setTextColor(colors.foreground)
+                }
+                root.findViewById<TextView>(R.id.weather_icon).apply {
+                    text = "☀"
+                    setTextColor(colors.foreground)
+                }
+                root.findViewById<TextView>(R.id.weather_temperature).apply {
+                    text = context.getString(R.string.weather_temperature_celsius, 18)
+                    setTextColor(colors.foreground)
+                }
+                root.findViewById<TextView>(R.id.weather_condition).apply {
+                    text = context.getString(R.string.weather_clear_sky)
+                    setTextColor(colors.accent)
+                }
+                if (forecast) {
+                    val today = Calendar.getInstance()
+                    dayLabelIds.forEachIndexed { index, id ->
+                        val day = (today.clone() as Calendar).apply {
+                            add(Calendar.DAY_OF_YEAR, index)
+                        }
+                        root.findViewById<TextView>(id).apply {
+                            text = if (index == 0) {
+                                context.getString(R.string.weather_today)
+                            } else {
+                                SimpleDateFormat("EEE", Locale.getDefault()).format(day.time)
+                            }
+                            setTextColor(colors.secondary)
+                        }
                     }
-                    Text(
-                        "Clear sky",
-                        color = Color(colors.accent),
-                        fontSize = if (compact) 11.sp else 12.sp
-                    )
-                }
-            }
-        } else {
-            Text(
-                "Helsinki",
-                color = Color(colors.foreground),
-                fontSize = if (compact) 13.sp else 16.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("☀", color = Color(colors.foreground), fontSize = if (compact) 24.sp else 30.sp)
-                Text(
-                    "18°C",
-                    color = Color(colors.foreground),
-                    fontSize = if (compact) 34.sp else 42.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            Spacer(Modifier.height(if (compact) 2.dp else 4.dp))
-            Text(
-                "Clear sky",
-                color = Color(colors.accent),
-                fontSize = if (compact) 12.sp else 14.sp
-            )
-        }
-        if (forecast) {
-            if (compact) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    listOf(
-                        "M" to "20°", "T" to "19°", "W" to "17°", "T" to "18°",
-                        "F" to "20°", "S" to "22°", "S" to "21°"
-                    )
-                        .forEach { (day, temperature) ->
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(day, color = Color(colors.secondary), fontSize = 10.sp)
-                                Text(
-                                    temperature,
-                                    color = Color(colors.foreground),
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
+                    dayTemperatureIds.forEachIndexed { index, id ->
+                        root.findViewById<TextView>(id).apply {
+                            text = context.getString(
+                                R.string.weather_daily_temperature,
+                                highs[index],
+                                lows[index]
+                            )
+                            setTextColor(colors.foreground)
                         }
-                }
-            } else {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    listOf(
-                        "Today" to "20° / 12°", "Tue" to "19° / 11°", "Wed" to "17° / 10°",
-                        "Thu" to "18° / 11°", "Fri" to "20° / 12°", "Sat" to "22° / 14°",
-                        "Sun" to "21° / 13°"
-                    )
-                        .forEach { (day, temperature) ->
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(day, color = Color(colors.secondary), fontSize = 10.sp)
-                                Text(
-                                    temperature,
-                                    color = Color(colors.foreground),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
+                    }
                 }
             }
-        }
+        )
     }
 }
 
@@ -1574,82 +1794,244 @@ private fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     var showWeatherLocationPicker by remember { mutableStateOf(false) }
-    BackHandler(enabled = showWeatherLocationPicker) {
-        showWeatherLocationPicker = false
+    var showInstalledWidgets by remember { mutableStateOf(false) }
+    var selectedInstalledWidgetId by remember { mutableStateOf<Int?>(null) }
+
+    BackHandler(enabled = showWeatherLocationPicker || showInstalledWidgets) {
+        if (showWeatherLocationPicker) {
+            showWeatherLocationPicker = false
+        } else if (selectedInstalledWidgetId != null) {
+            selectedInstalledWidgetId = null
+        } else {
+            showInstalledWidgets = false
+        }
     }
 
-    if (showWeatherLocationPicker) {
-        Column(
-            modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { showWeatherLocationPicker = false }) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_arrow_back),
-                        contentDescription = "Back"
+    val settingsPage = when {
+        showInstalledWidgets && selectedInstalledWidgetId != null -> 3
+        showInstalledWidgets -> 2
+        showWeatherLocationPicker -> 1
+        else -> 0
+    }
+    AnimatedContent(
+        targetState = settingsPage,
+        modifier = modifier.fillMaxSize(),
+        transitionSpec = {
+            val opening = targetState > initialState
+            (fadeIn(tween(220)) + slideInHorizontally(tween(280)) {
+                if (opening) it / 10 else -it / 10
+            }) togetherWith
+                (fadeOut(tween(120)) + slideOutHorizontally(tween(220)) {
+                    if (opening) -it / 10 else it / 10
+                })
+        },
+        label = "settings_page_transition"
+    ) { page ->
+    if (page == 2 || page == 3) {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val installedWidgets = remember(showInstalledWidgets) {
+            installedWidgetConfigurations(context)
+        }
+        val selectedConfiguration = selectedInstalledWidgetId?.let { widgetId ->
+            installedWidgets.firstOrNull { it.widgetId == widgetId }
+        }
+        if (selectedConfiguration != null) {
+            InstalledWidgetDetailScreen(
+                configuration = selectedConfiguration,
+                onBack = { selectedInstalledWidgetId = null },
+                modifier = modifier.fillMaxSize()
+            )
+        } else {
+            InstalledWidgetListScreen(
+                configurations = installedWidgets,
+                onBack = { showInstalledWidgets = false },
+                onWidgetSelected = { selectedInstalledWidgetId = it.widgetId },
+                modifier = modifier.fillMaxSize()
+            )
+        }
+    } else if (page == 1) {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { showWeatherLocationPicker = false }) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_arrow_back),
+                            contentDescription = stringResource(R.string.back)
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.weather_default_location_title),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
                 Text(
-                    stringResource(R.string.weather_default_location_title),
-                    style = MaterialTheme.typography.headlineSmall,
+                    stringResource(R.string.weather_default_location_description),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                WeatherCityPicker(
+                    selectedLocation = defaultWeatherLocation,
+                    onLocationSelected = {
+                        onDefaultWeatherLocationChange(it)
+                        showWeatherLocationPicker = false
+                    },
+                    showPrompt = false
+                )
+            }
+        } else {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Text(
+                    stringResource(R.string.section_settings),
+                    style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.SemiBold
+                )
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .padding(horizontal = 18.dp)
+                ) {
+                    SettingToggle(
+                        title = stringResource(R.string.dark_theme_title),
+                        checked = isDark,
+                        onCheckedChange = onDarkChange
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    SettingToggle(
+                        title = stringResource(R.string.dynamic_color_title),
+                        checked = dynamicColor,
+                        onCheckedChange = onDynamicColorChange
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable(role = Role.Button) { showInstalledWidgets = true }
+                            .heightIn(min = 56.dp)
+                            .padding(vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            stringResource(R.string.installed_widgets_title),
+                            modifier = Modifier.weight(1f),
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                        Text(
+                            stringResource(R.string.installed_widgets_description)
+                                .substringBefore("."),
+                            modifier = Modifier.widthIn(max = 120.dp).padding(start = 12.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable(role = Role.Button) { showWeatherLocationPicker = true }
+                            .heightIn(min = 56.dp)
+                            .padding(vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            stringResource(R.string.weather_default_location_title),
+                            modifier = Modifier.weight(1f),
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                        Text(
+                            defaultWeatherLocation?.name
+                                ?: stringResource(R.string.weather_location_not_set),
+                            modifier = Modifier.widthIn(max = 120.dp).padding(start = 12.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+    }
+@Composable
+private fun InstalledWidgetListScreen(
+    configurations: List<InstalledWidgetConfiguration>,
+    onBack: () -> Unit,
+    onWidgetSelected: (InstalledWidgetConfiguration) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_arrow_back),
+                    contentDescription = stringResource(R.string.back)
                 )
             }
             Text(
-                stringResource(R.string.weather_default_location_description),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium
-            )
-            WeatherCityPicker(
-                selectedLocation = defaultWeatherLocation,
-                onLocationSelected = {
-                    onDefaultWeatherLocationChange(it)
-                    showWeatherLocationPicker = false
-                },
-                showPrompt = false
-            )
-        }
-    } else {
-        Column(
-            modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
-        ) {
-            Text(
-                "Settings",
+                stringResource(R.string.installed_widgets_title),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.SemiBold
             )
+        }
+        if (configurations.isEmpty()) {
+            Box(
+                Modifier.fillMaxWidth().height(180.dp)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    stringResource(R.string.installed_widgets_empty),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
                     .padding(horizontal = 18.dp)
             ) {
-                SettingToggle("Dark theme", isDark, onDarkChange)
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                SettingToggle("Dynamic color", dynamicColor, onDynamicColorChange)
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                Row(
-                    Modifier.fillMaxWidth()
-                        .clickable(role = Role.Button) { showWeatherLocationPicker = true }
-                        .padding(vertical = 14.dp)
-                        .heightIn(min = 48.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        stringResource(R.string.weather_default_location_title),
-                        modifier = Modifier.weight(1f),
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
-                    )
-                    Text(
-                        defaultWeatherLocation?.name
-                            ?: stringResource(R.string.weather_location_not_set),
-                        modifier = Modifier.widthIn(max = 160.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                configurations.forEachIndexed { index, configuration ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable(role = Role.Button) { onWidgetSelected(configuration) }
+                            .heightIn(min = 64.dp)
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                stringResource(configuration.titleRes),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                stringResource(
+                                    R.string.widget_instance_number,
+                                    configuration.widgetId
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Text(
+                            ">",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (index != configurations.lastIndex) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+                    }
                 }
             }
         }
@@ -1657,12 +2039,188 @@ private fun SettingsScreen(
 }
 
 @Composable
-private fun SettingToggle(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.SemiBold)
+private fun InstalledWidgetDetailScreen(
+    configuration: InstalledWidgetConfiguration,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var darkTheme by remember(configuration.widgetId) {
+        mutableStateOf(widgetColors(context, configuration.widgetId).isDarkTheme)
+    }
+    var use24Hour by remember(configuration.widgetId) {
+        mutableStateOf(widgetUses24Hour(context, configuration.widgetId))
+    }
+    var showLocationPicker by remember { mutableStateOf(false) }
+    BackHandler(enabled = showLocationPicker) { showLocationPicker = false }
+
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = {
+                if (showLocationPicker) showLocationPicker = false else onBack()
+            }) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_arrow_back),
+                    contentDescription = stringResource(R.string.back)
+                )
+            }
+            Text(
+                stringResource(configuration.titleRes),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.SemiBold
+            )
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Box(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .background(
+                    animateColorAsState(
+                        targetValue = if (darkTheme) {
+                            Color(widgetColorsForTheme(true).background)
+                        } else {
+                            Color(widgetColorsForTheme(false).background)
+                        },
+                        animationSpec = tween(durationMillis = 220),
+                        label = "installed_widget_preview_background"
+                    ).value
+                )
+                .padding(16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            AnimatedContent(
+                targetState = darkTheme to use24Hour,
+                transitionSpec = {
+                    fadeIn(tween(220)) togetherWith fadeOut(tween(180))
+                },
+                label = "installed_widget_theme_format_preview"
+            ) { previewState ->
+                WidgetPreview(
+                    configuration.galleryWidget,
+                    previewState.second,
+                    null,
+                    previewState.first,
+                    compact = false
+                )
+            }
+        }
+
+        if (showLocationPicker) {
+            Text(
+                stringResource(R.string.installed_widget_location_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            WeatherCityPicker(
+                selectedLocation = getWeatherWidgetLocation(context, configuration.widgetId)
+                    ?: getDefaultWeatherLocation(context),
+                onLocationSelected = { location ->
+                    saveWeatherWidgetLocation(context, configuration.widgetId, location)
+                    refreshInstalledWidget(context, configuration)
+                    showLocationPicker = false
+                },
+                showPrompt = false
+            )
+        } else {
+            Text(
+                stringResource(R.string.widget_theme),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FilterChip(
+                    selected = !darkTheme,
+                    onClick = {
+                        darkTheme = false
+                        saveWidgetTheme(context, configuration.widgetId, false)
+                        refreshInstalledWidget(context, configuration)
+                    },
+                    label = { Text(stringResource(R.string.theme_light)) }
+                )
+                FilterChip(
+                    selected = darkTheme,
+                    onClick = {
+                        darkTheme = true
+                        saveWidgetTheme(context, configuration.widgetId, true)
+                        refreshInstalledWidget(context, configuration)
+                    },
+                    label = { Text(stringResource(R.string.theme_dark)) }
+                )
+            }
+
+            if (configuration.supportsTimeFormat) {
+                Text(
+                    stringResource(R.string.time_format),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FilterChip(
+                        selected = !use24Hour,
+                        onClick = {
+                            use24Hour = false
+                            saveWidgetTimeFormat(context, configuration.widgetId, false)
+                            refreshInstalledWidget(context, configuration)
+                        },
+                        label = { Text(stringResource(R.string.time_format_12_hour)) }
+                    )
+                    FilterChip(
+                        selected = use24Hour,
+                        onClick = {
+                            use24Hour = true
+                            saveWidgetTimeFormat(context, configuration.widgetId, true)
+                            refreshInstalledWidget(context, configuration)
+                        },
+                        label = { Text(stringResource(R.string.time_format_24_hour)) }
+                    )
+                }
+            }
+
+            if (configuration.supportsLocation) {
+                Text(
+                    stringResource(R.string.installed_widget_location_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                val location = getWeatherWidgetLocation(context, configuration.widgetId)
+                    ?: getDefaultWeatherLocation(context)
+                Button(
+                    onClick = { showLocationPicker = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(location?.name ?: stringResource(R.string.weather_location_not_set))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingToggle(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = onCheckedChange
+            )
+            .semantics(mergeDescendants = true) {}
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            modifier = Modifier.padding(start = 12.dp)
+        )
     }
 }
 
